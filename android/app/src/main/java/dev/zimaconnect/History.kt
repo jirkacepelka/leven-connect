@@ -30,6 +30,12 @@ object Sources {
     private val sources = java.util.WeakHashMap<File, Uri>()
     @Synchronized fun record(f: File, uri: Uri) { sources[f] = uri }
     @Synchronized fun get(f: File) = sources[f]
+    @Synchronized fun release(f: File) {
+        if (sources.remove(f) != null) {
+            f.delete()
+            f.parentFile?.delete() // unique, now empty staging directory
+        }
+    }
 }
 
 data class Saved(val folder: String, val uri: Uri)
@@ -133,7 +139,7 @@ fun ActivityScreen(say: (String) -> Unit) {
                                 runCatching {
                                     val queued = if (row.uri != null) {
                                         val (file, label) = withContext(Dispatchers.IO) { copyToCache(ctx, row.uri) }
-                                        try { AppModel.sendFile(c, file, label) == Delivery.Queued } finally { file.delete() }
+                                        try { AppModel.sendFile(c, file, label) == Delivery.Queued } finally { Sources.release(file) }
                                     } else sendContent(c, requireNotNull(row.value))
                                     say(if (queued) "Queued" else "Sent")
                                 }.onFailure { say(it.message ?: "Could not send") }

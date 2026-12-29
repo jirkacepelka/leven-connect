@@ -301,7 +301,7 @@ impl Node {
     ) -> Result<Delivery> {
         self.can_send(peer_id, Some(Cap::Files))?;
         let file = tokio::fs::File::open(path).await?;
-        if self.about(peer_id).is_none() {
+        if self.inner.interactive && self.about(peer_id).is_none() {
             let _ = self.ping(peer_id).await;
         }
         let ready = self.about(peer_id).is_some_and(|a| a.can("file_ready"));

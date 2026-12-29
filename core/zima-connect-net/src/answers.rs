@@ -232,11 +232,18 @@ impl Node {
                     size: *size,
                     preview: preview.as_deref().and_then(shares::safe_preview),
                 };
-                if let Err(e) = self.consent(&who.id, &who.name, share).await {
-                    return Ok(e.into());
-                }
+                let decision = self.consent(&who.id, &who.name, share);
                 if *ready {
+                    // A capable sender holds its half of the stream open while asking.
+                    // An early FIN/reset means the sender cancelled. Never leave a stale popup.
+                    let mut probe = [0u8; 1];
+                    tokio::select! {
+                        answer = decision => if let Err(e) = answer { return Ok(e.into()); },
+                        _ = recv.read(&mut probe) => return Ok(Response::refuse(Code::Other, "Transfer cancelled")),
+                    }
                     write_introduced(send, &Response::Ok).await?;
+                } else if let Err(e) = decision.await {
+                    return Ok(e.into());
                 }
                 match self.receive_file(&name, *size, recv).await {
                     Ok(path) => {

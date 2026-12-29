@@ -472,6 +472,16 @@ impl LocalSend {
         g.as_ref().and_then(|s| s.question())
     }
 
+    /// Read a message only for an open review dialog. Keep it out of Pending, logs and notifications.
+    pub fn message_preview(&self, session: &str) -> Option<String> {
+        self.inner
+            .session
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|s| s.preview(session))
+    }
+
     /// Answer a [`LsEvent::Incoming`].
     pub fn decide(&self, session: &str, accept: bool) -> Result<()> {
         let mut g = self.inner.session.lock().unwrap();

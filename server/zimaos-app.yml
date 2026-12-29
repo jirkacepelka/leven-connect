@@ -15,6 +15,7 @@ services:
       - ZC_HOUSEHOLD=Home
       - ZC_SERVER_NAME=Leven Connect Hub
       - ZC_DASHBOARD_PORT=9121
+      - ZC_NOTIFICATION_TTL_MINUTES=10
     deploy:
       resources:
         reservations:

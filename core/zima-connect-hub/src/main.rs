@@ -25,13 +25,14 @@ mod update;
 use admin::{Admin, Denied, Sessions};
 
 const DASHBOARD: &str = include_str!("dashboard.html");
-const FONT_SANS: &[u8] = include_bytes!("fonts/Geist-Variable.woff2");
+const FONT_SANS: &[u8] = include_bytes!("fonts/Sora-400.ttf");
+const FONT_MEDIUM: &[u8] = include_bytes!("fonts/Sora-500.ttf");
 const FONT_MONO: &[u8] = include_bytes!("fonts/GeistMono-Variable.woff2");
 
-fn font(bytes: &'static [u8]) -> Response {
+fn font(bytes: &'static [u8], mime: &'static str) -> Response {
     (
         [
-            (header::CONTENT_TYPE, "font/woff2"),
+            (header::CONTENT_TYPE, mime),
             (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
         ],
         bytes,
@@ -290,7 +291,7 @@ async fn state(State(st): St, headers: HeaderMap) -> Response {
         "rules": d.rules,
         "invites": invites,
         "shelf": st.node.hub_shelf().unwrap_or_default(),
-        "queue": { "items": queued, "bytes": queued_bytes },
+        "queue": { "notification_minutes": st.node.notification_minutes(), "items": queued, "bytes": queued_bytes },
         "uptime_secs": st.started.elapsed().as_secs(),
         "version": update::VERSION,
         "relay": st.node.wait_online(Duration::from_millis(1)).await,
@@ -325,6 +326,21 @@ async fn admin(State(st): St, headers: HeaderMap, Json(b): Json<AdminBody>) -> R
         Ok(Some(id)) => Json(json!({ "id": id })).into_response(),
         Ok(None) => Json(json!({ "ok": true })).into_response(),
         Err(e) => err(StatusCode::BAD_REQUEST, &format!("{e}")),
+    }
+}
+
+#[derive(Deserialize)]
+struct Retention {
+    minutes: u32,
+}
+
+async fn set_retention(State(st): St, headers: HeaderMap, Json(b): Json<Retention>) -> Response {
+    if !st.authed(&headers) {
+        return err(StatusCode::UNAUTHORIZED, "sign in first");
+    }
+    match st.node.set_notification_minutes(b.minutes) {
+        Ok(()) => Json(json!({"ok":true})).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }
 
@@ -545,12 +561,16 @@ async fn main() -> anyhow::Result<()> {
         .route("/", get(|| async { Html(DASHBOARD) }))
         .route("/health", get(|| async { "ok" }))
         .route(
-            "/fonts/Geist-Variable.woff2",
-            get(|| async { font(FONT_SANS) }),
+            "/fonts/Sora-400.ttf",
+            get(|| async { font(FONT_SANS, "font/ttf") }),
+        )
+        .route(
+            "/fonts/Sora-500.ttf",
+            get(|| async { font(FONT_MEDIUM, "font/ttf") }),
         )
         .route(
             "/fonts/GeistMono-Variable.woff2",
-            get(|| async { font(FONT_MONO) }),
+            get(|| async { font(FONT_MONO, "font/woff2") }),
         )
         .route("/api/session", get(session))
         .route("/api/setup", post(setup))
@@ -559,6 +579,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/password", post(change_password))
         .route("/api/state", get(state))
         .route("/api/admin", post(admin))
+        .route("/api/retention", post(set_retention))
         .route("/api/relay", post(set_relay))
         .route("/api/update", get(get_update))
         .route("/api/update/check", post(check_update))

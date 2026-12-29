@@ -334,7 +334,7 @@ fun ShelfScreen(say: (String) -> Unit) {
                     AppModel.shelfPut(file, label)
                     say("Put on the shelf")
                 } finally {
-                    file.delete()
+                    Sources.release(file)
                 }
             } catch (e: Throwable) {
                 say(e.message ?: "Could not use the shelf")

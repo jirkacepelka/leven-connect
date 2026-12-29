@@ -75,7 +75,7 @@ private class Staged(
 fun DevicePage(c: Contact, say: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val dark = isSystemInDarkTheme()
+    val dark = appearance == "Dark" || (appearance == "System" && isSystemInDarkTheme())
     val hue = hueOf(c)
     val staged = remember(c.id) { mutableStateListOf<Staged>() }
     var draft by remember(c.id) { mutableStateOf("") }
@@ -114,17 +114,18 @@ fun DevicePage(c: Contact, say: (String) -> Unit) {
         scope.launch {
             sending = true
             var queued = 0
+            var failure: String? = null
             var failed = 0
             for (s in staged.toList().filter { it.state == "ready" || it.state == "failed" }) {
                 s.state = "sending"
                 try {
                     when (s.kind) {
                         "file" -> {
-                            val (file, name) = copyToCache(ctx, s.uri!!)
+                            val (file, name) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { copyToCache(ctx, s.uri!!) }
                             try {
                                 if (AppModel.sendFile(c, file, name) == Delivery.Queued) queued++
                             } finally {
-                                file.delete()
+                                Sources.release(file)
                             }
                         }
                         "text" -> if (AppModel.sendClipboard(c, s.value!!) == Delivery.Queued) queued++
@@ -133,11 +134,12 @@ fun DevicePage(c: Contact, say: (String) -> Unit) {
                     s.state = "done"
                 } catch (e: Throwable) {
                     s.state = "failed"
+                    failure = e.message
                     failed++
                 }
             }
             sending = false
-            if (failed == 0) say(if (queued > 0) "Sent. $queued will arrive when ${c.name} is back" else "Sent to ${c.name}") else say("$failed could not be sent")
+            if (failed == 0) say(if (queued > 0) "Sent. $queued will arrive when ${c.name} is back" else "Sent to ${c.name}") else say(failure ?: "$failed could not be sent")
             delay(900)
             staged.removeAll { it.state == "done" }
         }

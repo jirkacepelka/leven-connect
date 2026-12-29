@@ -78,6 +78,18 @@ impl Node {
         self.inner.mailbox.as_ref().map(|m| m.stats())
     }
 
+    pub fn notification_minutes(&self) -> Option<u32> {
+        self.inner.mailbox.as_ref().map(|m| m.minutes())
+    }
+
+    pub fn set_notification_minutes(&self, minutes: u32) -> Result<()> {
+        self.inner
+            .mailbox
+            .as_ref()
+            .ok_or_else(|| anyhow!("no mailbox"))?
+            .set_minutes(minutes)
+    }
+
     /// Server dashboard: apply an operation directly.
     pub async fn hub_admin(&self, op: AdminOp) -> Result<Option<String>> {
         let hub = self

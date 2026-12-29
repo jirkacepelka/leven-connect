@@ -73,7 +73,7 @@ const TTL_SECS: u64 = 48 * 60 * 60;
 
 pub struct Mailbox {
     dir: PathBuf,
-    notification_ttl: u64,
+    notification_minutes: std::sync::Mutex<u32>,
 }
 
 fn now() -> u64 {
@@ -103,12 +103,31 @@ impl Mailbox {
             .map(|s| s.parse::<u32>())
             .transpose()?
             .unwrap_or(10);
+        let minutes = safefile::load_json(&dir.join("notification.minutes"))?.unwrap_or(minutes);
         let m = Self {
             dir,
-            notification_ttl: u64::from(minutes) * 60,
+            notification_minutes: std::sync::Mutex::new(minutes),
         };
         m.prune();
         Ok(m)
+    }
+
+    pub fn minutes(&self) -> u32 {
+        *self.notification_minutes.lock().unwrap()
+    }
+
+    pub fn set_minutes(&self, minutes: u32) -> Result<()> {
+        self.prune(); // lengthening the deadline must never revive an expired item
+        {
+            let mut current = self.notification_minutes.lock().unwrap();
+            safefile::write(
+                &self.dir.join("notification.minutes"),
+                &serde_json::to_vec(&minutes)?,
+            )?;
+            *current = minutes;
+        }
+        self.prune();
+        Ok(())
     }
 
     fn meta_path(&self, id: &str) -> PathBuf {
@@ -137,7 +156,7 @@ impl Mailbox {
 
     fn expired(&self, e: &Entry, t: u64) -> bool {
         let ttl = if e.item.kind == Kind::Notify {
-            self.notification_ttl
+            u64::from(self.minutes()) * 60
         } else {
             TTL_SECS
         };
@@ -237,8 +256,8 @@ mod tests {
     #[test]
     fn notification_deadline_is_enforced_on_read_and_cleanup() {
         let dir = std::env::temp_dir().join(format!("ttl-{}", rand_id()));
-        let mut m = Mailbox::open(dir.clone()).unwrap();
-        m.notification_ttl = 600;
+        let m = Mailbox::open(dir.clone()).unwrap();
+        *m.notification_minutes.lock().unwrap() = 10;
         let item = Item {
             kind: Kind::Notify,
             meta: String::new(),
@@ -253,11 +272,18 @@ mod tests {
         assert!(m.get(&e.id, "me").is_none());
         assert!(m.for_device("me").is_empty());
         assert!(!m.meta_path(&e.id).exists());
-        m.notification_ttl = 1200;
+        m.set_minutes(20).unwrap();
+        let m = Mailbox::open(dir.clone()).unwrap();
+        assert_eq!(m.minutes(), 20);
         assert!(!m.expired(&e, e.created + 600));
         e.item.kind = Kind::File;
         assert!(!m.expired(&e, e.created + 1200));
-        std::fs::remove_dir(dir).unwrap();
+        m.set_minutes(0).unwrap();
+        e.created = now();
+        e.item.kind = Kind::Notify;
+        m.commit(&e).unwrap();
+        assert!(m.for_device("me").is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

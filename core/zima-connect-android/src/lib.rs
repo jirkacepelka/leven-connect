@@ -153,6 +153,7 @@ async fn dispatch(method: &str, args_json: &str) -> anyhow::Result<Value> {
                     Ok(l) => l,
                     Err(_) => LocalSend::start(cfg(0)).await?,
                 };
+                ls.set_messages(true);
                 let _ = LS_EVENTS.set(tokio::sync::Mutex::new(ls.subscribe()));
                 let _ = LS.set(ls);
             }
@@ -197,7 +198,13 @@ async fn dispatch(method: &str, args_json: &str) -> anyhow::Result<Value> {
                 .ok_or_else(|| anyhow::anyhow!("LocalSend is not running"))?;
             let mut rx = rx.lock().await;
             match tokio::time::timeout(Duration::from_secs(30), next_event_of(&mut rx)).await {
-                Ok(Some(Next::Event(ev))) => serde_json::to_value(ev)?,
+                Ok(Some(Next::Event(ev))) => {
+                    let mut data = serde_json::to_value(&ev)?;
+                    if let LsEvent::Incoming { session, .. } = ev {
+                        data["message"] = json!(ls()?.message_preview(&session));
+                    }
+                    data
+                }
                 Ok(Some(Next::Missed(n))) => lagged(n),
                 _ => Value::Null,
             }

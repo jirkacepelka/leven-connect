@@ -33,7 +33,13 @@ object LocalSendBridge {
         val files = ev.getJSONArray("files")
         val first = files.optJSONObject(0)?.optString("name") ?: "a file"
         val text = if (files.length() > 1) "$first and ${files.length() - 1} more" else first
-        Sharing.add(Request(-id.toLong(), "", ev.getString("from"), "file", "", text, null, id, sid))
+        val message = if (ev.isNull("message")) null else ev.getString("message")
+        val type = when {
+            message == null -> "file"
+            message.startsWith("http://") || message.startsWith("https://") -> "link"
+            else -> "text"
+        }
+        Sharing.add(Request(-id.toLong(), "", ev.getString("from"), type, message.orEmpty(), text, null, id, sid))
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ Sharing.close(ctx, -id.toLong()) }, 60_000)
         fun action(accept: Boolean) = PendingIntent.getBroadcast(
             ctx, id * 2 + if (accept) 1 else 0,
@@ -43,13 +49,13 @@ object LocalSendBridge {
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(ctx, ZimaConnectApp.CH_EVENTS)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("${ev.getString("from")} wants to send you files")
-            .setContentText(text)
+            .setContentTitle("${ev.getString("from")} wants to share $type")
+            .setContentText(if (message == null) text else "Open to review")
             .setContentIntent(open)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setTimeoutAfter(60_000)
             .addAction(0, "Decline", action(false))
-            .addAction(0, "Accept", action(true))
+            .apply { if (message == null) addAction(0, "Accept", action(true)) }
             .build()
         runCatching { NotificationManagerCompat.from(ctx).notify(id, n) }
     }

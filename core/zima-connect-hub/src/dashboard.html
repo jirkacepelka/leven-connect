@@ -5,46 +5,97 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Leven Connect</title>
-<link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/Sora-400.ttf" as="font" type="font/ttf" crossorigin>
 <style>
-/* Geist (SIL OFL 1.1, Vercel), served by this server so it works without internet. */
-@font-face { font-family: "Geist"; src: url("/fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Sora"; src: url("/fonts/Sora-400.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Sora"; src: url("/fonts/Sora-500.ttf") format("truetype"); font-weight: 500; font-display: swap; }
 @font-face { font-family: "Geist Mono"; src: url("/fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
-/*
-  Style: achromatic ledger (seed 96737643). No colour in the chrome; the one data hue
-  (--hue) marks who can reach whom; status green only on "online".
-  Grid: sidebar 248px, canvas fluid with 32px side padding, content max 1120px.
-  Overview row 2: 2fr + 1fr with a 12px gap, both cards end on the canvas edges.
-*/
+/* Leven OS design/tokens.json v2 · mint */
 :root {
   color-scheme: light;
-  --ground: #f2f4f7;  --sidebar: #f2f4f7;  --surface: #ffffff;  --raised: #f6f7f9;  --active: #e3e6ea;
-  --border: #e4e7eb;  --rule: #eef0f3;  --control: #d0d5db;
-  --text: #0a0a0a;  --muted: #5f646b;  --faint: #6b7077;
-  --primary: #141414;  --primary-ink: #ffffff;  --secondary: #e5e7ea;
-  --hue: #1d5fbf;  --hue-pale: #e8eef9;
-  --positive: #2e7d32;  --on: #34a853;  --negative: #c4242a;
-  --pill-neutral-bg: #eceef1;  --pill-neutral-ink: #3d4148;
-  --radius-card: 8px;  --radius-control: 6px;
-  --gap: 12px;  --pad: 32px;  --card-pad: 20px;  --row: 48px;  --control-height: 34px;
-  --font: "Geist", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --overlay: rgba(10, 12, 16, .32);
-  --float: 0 12px 40px rgba(0, 0, 0, .16), 0 0 0 1px rgba(0, 0, 0, .06);
+  --ground: #fafbfb;
+  --sidebar: #eef2f0;
+  --surface: #ffffff;
+  --raised: #eef2f0;
+  --active: #0f1f1a1c;
+  --border: #0f1f1a14;
+  --rule: #0f1f1a14;
+  --control: #0f1f1a33;
+  --text: #141a18;
+  --muted: #414a47;
+  --faint: #646f6b;
+  --primary: #0f7a4d;
+  --primary-ink: #ffffff;
+  --secondary: #0f1f1a14;
+  --hue: #075a38;
+  --hue-pale: #daf3e5;
+  --positive: #075a38;
+  --on: #128a57;
+  --negative: #8e2018;
+  --pill-neutral-bg: #0f1f1a14;
+  --pill-neutral-ink: #414a47;
+  --overlay: #00130f24;
+  --float: 0 24px 60px -14px #00130fb3;
+  --radius-card: 8px;
+  --radius-control: 8px;
+  --font: 'Sora', 'Noto Sans', system-ui, sans-serif;
+  --mono: 'Geist Mono', ui-monospace, monospace;
+  --gap: 12px; --pad: 32px; --card-pad: 20px; --row: 60px; --control-height: 36px;
 }
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --ground: #0b0b0c;  --sidebar: #0b0b0c;  --surface: #141416;  --raised: #1b1b1e;  --active: #26262a;
-    --border: #232327;  --rule: #1d1d21;  --control: #3d3d43;
-    --text: #f4f4f5;  --muted: #b0b3b8;  --faint: #94979c;
-    --primary: #f4f4f5;  --primary-ink: #0a0a0a;  --secondary: #26262a;
-    --hue: #6fa0f0;  --hue-pale: #1a2433;
-    --positive: #4cc26a;  --on: #4cc26a;  --negative: #ef6b6b;
-    --pill-neutral-bg: #26262a;  --pill-neutral-ink: #c9cbcf;
-    --overlay: rgba(0, 0, 0, .55);
-    --float: 0 12px 40px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .06);
+    --ground: #161a19;
+    --sidebar: #1f2523;
+    --surface: #262d2b;
+    --raised: #303936;
+    --active: #ffffff1f;
+    --border: #ffffff17;
+    --rule: #ffffff17;
+    --control: #ffffff3d;
+    --text: #f6f8f7;
+    --muted: #d2dad7;
+    --faint: #8f9b96;
+    --primary: #19764a;
+    --primary-ink: #ffffff;
+    --secondary: #ffffff1a;
+    --hue: #9cf5c4;
+    --hue-pale: #224636;
+    --positive: #9cf5c4;
+    --on: #23a566;
+    --negative: #ffe0dc;
+    --pill-neutral-bg: #ffffff1a;
+    --pill-neutral-ink: #d2dad7;
+    --overlay: #00130f80;
+    --float: 0 24px 60px -14px #00130fb3;
   }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #161a19;
+  --sidebar: #1f2523;
+  --surface: #262d2b;
+  --raised: #303936;
+  --active: #ffffff1f;
+  --border: #ffffff17;
+  --rule: #ffffff17;
+  --control: #ffffff3d;
+  --text: #f6f8f7;
+  --muted: #d2dad7;
+  --faint: #8f9b96;
+  --primary: #19764a;
+  --primary-ink: #ffffff;
+  --secondary: #ffffff1a;
+  --hue: #9cf5c4;
+  --hue-pale: #224636;
+  --positive: #9cf5c4;
+  --on: #23a566;
+  --negative: #ffe0dc;
+  --pill-neutral-bg: #ffffff1a;
+  --pill-neutral-ink: #d2dad7;
+  --overlay: #00130f80;
+  --float: 0 24px 60px -14px #00130fb3;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -57,7 +108,7 @@ svg { flex: none; display: block; }
 [hidden] { display: none !important; }
 
 /* ── shell: open plane ─────────────────────────── */
-.shell { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }
+.shell { display: grid; grid-template-columns: 208px 1fr; min-height: 100vh; }
 .side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 20px 12px 16px; border-right: 1px solid var(--border); background: var(--sidebar); }
 .mark { display: flex; align-items: center; gap: 10px; padding: 0 8px 20px; }
 .mark-glyph { width: 28px; height: 28px; border-radius: 7px; border: 1.5px solid var(--text); display: grid; place-items: center; color: var(--text); }
@@ -262,7 +313,7 @@ const ICON = {
   chev: '<path d="M6 9l6 6 6-6"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M15 9V5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15H9"/>',
 };
-ICON.mark = '<path d="M7 7h10L7 17h10"/><circle cx="17" cy="7" r="1.5"/><circle cx="7" cy="17" r="1.5"/>';
+ICON.mark = '<path d="M7 7v7q0 3 3 3h7"/><circle cx="17" cy="17" r="1.5"/><circle cx="7" cy="7" r="1.5"/>';
 const icon = (n, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
 
 /* What one person may do on another person's devices. The letter is the mark in the matrix. */
@@ -542,6 +593,12 @@ function pageServer() {
         <div class="kv"><div class="k">Running for</div><span class="v num">${fmtUp(S.uptime_secs)}</span></div>
         <div class="kv"><div class="k">Waiting for offline devices</div><span class="v num">${plural(S.queue.items, 'item', 'items')}, ${fmtBytes(S.queue.bytes)}</span></div>
       </div></div>
+    <div class="section"><div><h2>Notifications</h2><div class="desc">How long to keep mirrored notifications for offline devices. Set zero for live delivery only. Shortening this limit also removes older notifications already waiting.</div></div>
+      <form class="panel card form" id="retention">
+        <div class="kv"><label for="minutes">Keep for (minutes)</label>
+          <input class="field num" id="minutes" type="number" step="1" min="0" max="4294967295" required style="width:130px" value="${S.queue.notification_minutes}">
+          <button class="btn btn-primary">Save</button></div>
+      </form></div>
     <div class="section"><div><h2>Relay</h2><div class="desc">Devices outside your home network connect through a relay when a direct connection is not possible. It only forwards encrypted data.</div></div>
       <form class="panel card form" id="rlf">
         <div class="kv"><div class="k">Run a relay on this server<div class="sub">${S.own_relay.running ? `Running at ${esc(S.own_relay.announced || '')}` : 'Off: the public relays of the iroh project are used.'}</div></div>${toggle('relay:on', S.own_relay.enabled, 'Run a relay on this server')}</div>
@@ -549,7 +606,7 @@ function pageServer() {
         ${S.own_relay.enabled ? relayForm('s', null) + '<div style="display:flex;justify-content:flex-end"><button class="btn btn-primary">Save relay</button></div>' : ''}
       </form></div>
     <div class="section"><div><h2>Privacy</h2><div class="desc">What this server can and cannot see.</div></div>
-      <div class="panel card"><div class="kv"><div class="k">Items for offline devices are encrypted for the receiving device and signed by the sender, so this server stores them without being able to read them. They are deleted on delivery or after 48 hours. Live transfers go directly between devices whenever possible.</div></div></div></div>
+      <div class="panel card"><div class="kv"><div class="k">Items for offline devices are encrypted for the receiving device and signed by the sender, so this server stores them without being able to read them. Files and clipboard items expire after 48 hours. Mirrored notifications use the limit above. Live transfers go directly between devices whenever possible.</div></div></div></div>
     <div class="section"><div><h2>Server ID</h2><div class="desc">Devices recognise this server by this ID. No account, domain or open port is needed.</div></div>
       <div class="panel card"><div class="kv"><div class="k id">${esc(S.id)}</div><button class="link" data-copyid>Copy</button></div></div></div>
     <div class="section"><div><h2>Administrator password</h2><div class="desc">Used to sign in to this page.</div></div>
@@ -605,6 +662,15 @@ function bind() {
     const [from, to, cap] = rest.split('|');
     run(el.checked === defaultAllowed(from, to, cap) ? { op: 'clear_rule', from_user: from, to_user: to, cap } : { op: 'set_rule', from_user: from, to_user: to, cap, allow: el.checked }, 'Saved');
   });
+  const retention = $('#retention');
+  if (retention) retention.onsubmit = async e => {
+    e.preventDefault();
+    try {
+      await api('/api/retention', { minutes: $('#minutes').valueAsNumber });
+      toast('Notification limit saved');
+      await refresh(true);
+    } catch (x) { toast(x.message, true); }
+  };
   const rlf = $('#rlf');
   if (rlf) rlf.onsubmit = async e => { e.preventDefault(); await saveRelay('s', true, rlf); };
   const pwf = $('#pwf');

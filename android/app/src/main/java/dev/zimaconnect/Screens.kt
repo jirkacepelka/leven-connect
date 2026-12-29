@@ -12,6 +12,8 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -159,9 +161,14 @@ internal fun copyToCache(ctx: Context, uri: Uri): Pair<File, String> {
     val name = (queryName(ctx, uri) ?: "file").replace(Regex("[\\\\/:*?\"<>|]"), "_")
     val dir = java.nio.file.Files.createTempDirectory(ctx.cacheDir.toPath(), "outgoing").toFile()
     val f = File(dir, name.trimEnd('.', ' ').ifEmpty { "file" })
-    ctx.contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { i.copyTo(it) } }
     Sources.record(f, uri)
-    return f to name
+    try {
+        requireNotNull(ctx.contentResolver.openInputStream(uri)).use { i -> f.outputStream().use { i.copyTo(it) } }
+        return f to f.name
+    } catch (e: Exception) {
+        Sources.release(f)
+        throw e
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -292,7 +299,7 @@ private fun BottomSwitch(sendSelected: Boolean, onHome: () -> Unit, onSend: () -
     @Composable
     fun Seg(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, click: () -> Unit) {
         Row(
-            Modifier.clip(CircleShape)
+            Modifier.clip(MaterialTheme.shapes.medium)
                 .background(if (on) MaterialTheme.colorScheme.surface else Color.Transparent)
                 .clickable(onClick = click)
                 .padding(horizontal = 18.dp, vertical = 10.dp),
@@ -307,12 +314,12 @@ private fun BottomSwitch(sendSelected: Boolean, onHome: () -> Unit, onSend: () -
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp)) {
+        Row(Modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp)) {
             Seg("Home", Icons.Outlined.Home, !sendSelected, onHome)
             Seg("Send", Icons.AutoMirrored.Outlined.Send, sendSelected, onSend)
         }
         Spacer(Modifier.weight(1f))
-        Button(onClick = onAdd) {
+        Button(onClick = onAdd, shape = MaterialTheme.shapes.medium) {
             Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Add device")
@@ -788,7 +795,7 @@ private fun InviteDialog(code: String, label: String, onDismiss: () -> Unit) {
 
 /** Files shared into the app from the gallery or file manager: pick who gets them. */
 @Composable
-private fun SharePicker(uris: List<Uri>, text: String?, scope: kotlinx.coroutines.CoroutineScope, onDone: () -> Unit, say: (String) -> Unit) {
+internal fun SharePicker(uris: List<Uri>, text: String?, scope: kotlinx.coroutines.CoroutineScope, onDone: () -> Unit, say: (String) -> Unit) {
     val ctx = LocalContext.current
     val targets = AppModel.contacts.filter { (if (text == null) "files" else "clipboard") in it.caps }
 
@@ -801,7 +808,8 @@ private fun SharePicker(uris: List<Uri>, text: String?, scope: kotlinx.coroutine
             if (targets.isEmpty()) {
                 Text("No compatible device yet. Pair a device first.")
             } else {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (text != null) Text(text.take(240), style = MaterialTheme.typography.bodySmall)
                     targets.forEach { c ->
                         Row(
                             Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable {
@@ -815,7 +823,7 @@ private fun SharePicker(uris: List<Uri>, text: String?, scope: kotlinx.coroutine
                                             try {
                                                 if (AppModel.sendFile(c, file, name) == Delivery.Queued) queued = true
                                             } finally {
-                                                file.delete()
+                                                Sources.release(file)
                                             }
                                         }
                                         say(if (queued) "Queued: ${c.name} will get it when it is back" else "Sent to ${c.name}")

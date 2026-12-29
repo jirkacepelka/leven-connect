@@ -45,7 +45,7 @@ import java.io.File
 class ConnectService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loop: Job? = null
-    private var nextId = 1000
+    private val notices = java.util.concurrent.atomic.AtomicInteger(1000)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -115,7 +115,8 @@ class ConnectService : Service() {
 
     private fun handleLs(ev: JSONObject) {
         when (ev.optString("kind")) {
-            "incoming" -> LocalSendBridge.ask(this, ev, nextId++)
+            "incoming" -> LocalSendBridge.ask(this, ev, notices.getAndIncrement())
+            "missed", "done" -> Sharing.requests.firstOrNull { it.local == ev.optString("session") }?.let { Sharing.close(this, it.id) }
             "received" -> {
                 val name = ev.getString("name")
                 val from = ev.getString("from")
@@ -137,7 +138,7 @@ class ConnectService : Service() {
 
     private suspend fun handle(ev: JSONObject) {
         when (ev.optString("kind")) {
-            "share_request" -> Sharing.offer(this, ev, nextId++)
+            "share_request" -> Sharing.offer(this, ev, notices.getAndIncrement())
             "share_closed" -> Sharing.close(this, ev.getLong("req_id"))
             "transfer" -> Sharing.progress(ev)
             "clipboard" -> {
@@ -149,7 +150,7 @@ class ConnectService : Service() {
                     withContext(Dispatchers.Main) { TextOffers.copy(this@ConnectService, text) }
                     notify("Text from $from", "Copied. Paste it anywhere.")
                 } else {
-                    TextOffers.offer(this, from, text, nextId++)
+                    TextOffers.offer(this, from, text, notices.getAndIncrement())
                 }
             }
             "file_received" -> {
@@ -201,7 +202,7 @@ class ConnectService : Service() {
                 val url = ev.getString("url")
                 AppModel.log("link", "Link from $from", url)
                 val view = PendingIntent.getActivity(
-                    this, nextId, Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    this, notices.get(), Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     PendingIntent.FLAG_IMMUTABLE,
                 )
                 notify("Link from $from", url, view)
@@ -264,7 +265,7 @@ class ConnectService : Service() {
             .setAutoCancel(true)
             .build()
         runCatching {
-            NotificationManagerCompat.from(this).notify(nextId++, n)
+            NotificationManagerCompat.from(this).notify(notices.getAndIncrement(), n)
         } // fails silently when the notification permission was not granted
     }
 

@@ -115,7 +115,7 @@ fun ShareHost(say: (String) -> Unit) {
     }
     AlertDialog(
         onDismissRequest = {},
-        title = { Text("${r.from} wants to share a ${r.type}") },
+        title = { Text("${r.from} wants to share " + if (r.type == "text") "text" else "a ${r.type}") },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 r.preview?.let { png ->
