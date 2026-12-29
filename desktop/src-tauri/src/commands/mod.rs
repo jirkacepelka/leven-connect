@@ -100,12 +100,17 @@ pub fn app_version(app: AppHandle) -> String {
 /// A newer release on GitHub, with its release notes. `None` when up to date.
 #[tauri::command]
 pub async fn check_update(app: AppHandle) -> Result<Option<crate::updater::UpdateInfo>, String> {
+    // The standalone NSIS updater cannot update a registered MSIX application.
+    #[cfg(windows)]
+    if crate::windows_share::app_id().is_some() { return Ok(None); }
     crate::updater::check(&app.package_info().version.to_string()).await
 }
 
 /// Download and install the update, then restart. Progress arrives as `update-progress` events.
 #[tauri::command]
 pub async fn install_update(info: crate::updater::UpdateInfo, app: AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    if crate::windows_share::app_id().is_some() { return Err("Update with the latest MSIX package".into()); }
     crate::updater::install(app, info).await
 }
 
@@ -194,7 +199,7 @@ pub async fn open_screen_window(peer_id: String, name: String, app: AppHandle, s
     }
     let url = format!("screen?peer={}&name={}", url_part(&peer_id), url_part(&name));
     WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
-        .title(format!("{name} · Zima Connect"))
+        .title(format!("{name} · Leven Connect"))
         .inner_size(420.0, 860.0)
         .min_inner_size(260.0, 420.0)
         .resizable(true)
@@ -217,10 +222,10 @@ pub async fn files_list(peer_id: String, path: String, state: State<'_, SharedSt
     state.node.files(&peer_id, zima_connect_net::FilesOp::List { path }).await.map_err(|e| format!("{e:#}"))
 }
 
-/// Copy a file of another device into Downloads/Zima Connect; returns where it is now.
+/// Copy a file of another device into Downloads/Leven Connect; returns where it is now.
 #[tauri::command]
 pub async fn files_save(peer_id: String, path: String, app: AppHandle, state: State<'_, SharedState>) -> Result<String, String> {
-    let dir = app.path().download_dir().map_err(|e| e.to_string())?.join("Zima Connect");
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?.join("Leven Connect");
     let from = peer_name(&state, &peer_id);
     let target = state.node.download(&peer_id, &path, &dir).await.map_err(|e| format!("{e:#}"))?;
     let shown = target.to_string_lossy().into_owned();
@@ -323,7 +328,7 @@ pub async fn ls_send(fingerprint: String, paths: Vec<String>, state: State<'_, S
         let label = if files.len() == 1 { files[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() } else { format!("{} files", files.len()) };
         return match state.quickshare.send(&peer, &files).await {
             Ok(()) => {
-                state.log("file", format!("Sent {label}"), format!("to {} with Quick Share", peer.alias), true, None);
+                state.log("file", format!("Sent {label}"), format!("to {} with Quick Share", peer.alias), true, (files.len()==1).then(||files[0].to_string_lossy().into_owned()));
                 Ok(())
             }
             Err(e) => Err(format!("{e:#}")),
@@ -342,7 +347,7 @@ pub async fn ls_send(fingerprint: String, paths: Vec<String>, state: State<'_, S
     };
     match state.localsend.send(&peer, &files).await {
         Ok(()) => {
-            state.log("file", format!("Sent {label}"), format!("to {} with LocalSend", peer.alias), true, None);
+            state.log("file", format!("Sent {label}"), format!("to {} with LocalSend", peer.alias), true, (files.len()==1).then(||files[0].to_string_lossy().into_owned()));
             Ok(())
         }
         Err(e) => Err(format!("{e:#}")),
@@ -429,13 +434,13 @@ pub async fn shelf_put(app: AppHandle, state: State<'_, SharedState>) -> Result<
     }
 }
 
-/// Download a shelf item into the Zima Connect folder. Returns where it was saved.
+/// Download a shelf item into the Leven Connect folder. Returns where it was saved.
 #[tauri::command]
 pub async fn shelf_get(id: String, state: State<'_, SharedState>) -> Result<String, String> {
     let path = state.node.shelf_get(&id).await.map_err(|e| format!("{e:#}"))?;
     let p = path.to_string_lossy().into_owned();
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    state.log("file", format!("Took {name} from the shelf"), "saved in your Zima Connect folder", true, Some(p.clone()));
+    state.log("file", format!("Took {name} from the shelf"), "saved in your Leven Connect folder", true, Some(p.clone()));
     Ok(p)
 }
 
@@ -525,9 +530,9 @@ pub fn stat_paths(paths: Vec<String>) -> Vec<PathInfo> {
 pub async fn send_text(peer_id: String, text: String, state: State<'_, SharedState>) -> Result<Delivery, String> {
     let name = peer_name(&state, &peer_id);
     let n = text.chars().count();
-    match state.node.send_clipboard(&peer_id, text).await {
+    match state.node.send_clipboard(&peer_id, text.clone()).await {
         Ok(d) => {
-            state.log("clipboard", "Text sent", format!("{n} characters to {name}"), true, None);
+            state.log_text("clipboard", if matches!(d,Delivery::Queued) {"Text queued"} else {"Text sent"}, format!("{n} characters to {name}"), text);
             Ok(d)
         }
         Err(e) => Err(format!("{e:#}")),
@@ -544,7 +549,7 @@ pub async fn send_url(peer_id: String, url: String, state: State<'_, SharedState
     let name = peer_name(&state, &peer_id);
     match state.node.send_url(&peer_id, &url).await {
         Ok(()) => {
-            state.log("link", "Link sent", format!("to {name}"), true, None);
+            state.log_text("link", "Link sent", format!("to {name}"), url);
             Ok(())
         }
         Err(e) => Err(format!("{e:#}")),
@@ -602,13 +607,85 @@ pub async fn pair_device(code: String, state: State<'_, SharedState>) -> Result<
     }
 }
 
-/// Texts and links that arrived and wait for the user.
+#[tauri::command]
+pub fn cancel_transfer(id: u64, state: State<'_, SharedState>) -> bool {
+    state.node.cancel_transfer(id)
+}
+
+/// Open only documents with known handlers. For programs, shortcuts and unknown formats,
+/// show the location so that clicking history never runs an incoming executable.
+#[tauri::command]
+pub fn history_action(id: u64, resend: bool, app: AppHandle, state: State<'_, SharedState>) -> Result<String, String> {
+    let a = state
+        .activities
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|a| a.id == id)
+        .cloned()
+        .ok_or("No longer in history")?;
+    if let Some(value) = a.value {
+        if resend {
+            return Ok(value);
+        }
+        app.clipboard().write_text(value).map_err(|e| e.to_string())?;
+        return Ok("Copied".into());
+    }
+    let path = PathBuf::from(a.path.ok_or("No file attached")?);
+    if !path.is_file() {
+        return Err("File moved or deleted".into());
+    }
+    let ext = path
+        .extension()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    if path.is_symlink()
+        || !matches!(
+            ext.as_str(),
+            "pdf"
+                | "txt"
+                | "md"
+                | "rtf"
+                | "docx"
+                | "xlsx"
+                | "pptx"
+                | "csv"
+                | "odt"
+                | "ods"
+                | "jpg"
+                | "jpeg"
+                | "heic"
+                | "png"
+                | "webp"
+                | "bmp"
+                | "gif"
+                | "mp3"
+                | "wav"
+                | "ogg"
+                | "flac"
+                | "mp4"
+                | "mkv"
+                | "mov"
+                | "webm"
+                | "zip"
+                | "7z"
+        )
+    {
+        reveal_path(path.to_string_lossy().into_owned());
+        return Ok("Shown in folder for safety".into());
+    }
+    open::that_detached(path).map_err(|e| e.to_string())?;
+    Ok("Opened".into())
+}
+
+/// Incoming shares awaiting a decision.
 #[tauri::command]
 pub fn get_offers(state: State<'_, SharedState>) -> Vec<crate::offers::Offer> {
     state.offers.all()
 }
 
-/// Copy the text or open the link.
+/// Accept the file or copy the shared text or link.
 #[tauri::command]
 pub fn accept_offer(id: u64, app: AppHandle, state: State<'_, SharedState>) -> Result<(), String> {
     crate::offers::accept(&app, &state, id)
@@ -616,7 +693,9 @@ pub fn accept_offer(id: u64, app: AppHandle, state: State<'_, SharedState>) -> R
 
 #[tauri::command]
 pub fn dismiss_offer(id: u64, state: State<'_, SharedState>) {
-    let _ = state.offers.take(id);
+    if state.offers.take(id).is_some() {
+        let _ = state.node.answer_share(id,false);
+    }
 }
 
 /// Choose what a directly paired device may do on this computer.
@@ -643,13 +722,13 @@ pub async fn send_clipboard(
     }
     let name = peer_name(&state, &peer_id);
     let n = text.chars().count();
-    match state.node.send_clipboard(&peer_id, text).await {
+    match state.node.send_clipboard(&peer_id, text.clone()).await {
         Ok(d) => {
             let (title, detail) = match d {
                 Delivery::Delivered => ("Clipboard sent", format!("{n} characters to {name}")),
                 Delivery::Queued => ("Clipboard queued", format!("{name} is offline, the server will deliver it")),
             };
-            state.log("clipboard", title, detail, true, None);
+            state.log_text("clipboard", title, detail, text);
             Ok(d)
         }
         Err(e) => {
@@ -676,13 +755,13 @@ pub async fn send_file(
     match state.node.send_file(&peer_id, &path).await {
         Ok(d) => {
             match d {
-                Delivery::Delivered => state.log("file", format!("Sent {fname}"), format!("to {name}"), true, None),
+                Delivery::Delivered => state.log("file", format!("Sent {fname}"), format!("to {name}"), true, Some(path.to_string_lossy().into_owned())),
                 Delivery::Queued => state.log(
                     "file",
                     format!("Queued {fname}"),
                     format!("{name} is offline, the server will deliver it"),
                     true,
-                    None,
+                    Some(path.to_string_lossy().into_owned()),
                 ),
             }
             Ok(Some(d))
@@ -706,8 +785,8 @@ pub async fn send_path(peer_id: String, path: String, state: State<'_, SharedSta
     match state.node.send_file(&peer_id, &path).await {
         Ok(d) => {
             match d {
-                Delivery::Delivered => state.log("file", format!("Sent {fname}"), format!("to {name}"), true, None),
-                Delivery::Queued => state.log("file", format!("Queued {fname}"), format!("{name} is offline, the server will deliver it"), true, None),
+                Delivery::Delivered => state.log("file", format!("Sent {fname}"), format!("to {name}"), true, Some(path.to_string_lossy().into_owned())),
+                Delivery::Queued => state.log("file", format!("Queued {fname}"), format!("{name} is offline, the server will deliver it"), true, Some(path.to_string_lossy().into_owned())),
             }
             Ok(d)
         }

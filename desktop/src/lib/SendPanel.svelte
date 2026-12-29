@@ -8,6 +8,7 @@
   import { hueFor, kindOf, size } from '$lib/devices';
 
   let {
+    initial,
     contacts,
     nearby,
     dragging,
@@ -16,6 +17,7 @@
     onlistenDrop,
     onclose
   }: {
+    initial?: import('$lib/api').Draft;
     contacts: Contact[];
     nearby: LsPeer[];
     dragging: boolean;
@@ -60,8 +62,12 @@
   onMount(() => {
     onlistenDrop(addPaths);
     api.nearbyLook().catch(() => {});
-    peekClipboard();
-    window.addEventListener('focus', peekClipboard);
+    if (initial?.path) addPaths([initial.path]).catch((e) => say(errText(e), true));
+    else if (initial?.value) addText(initial.value);
+    else {
+      peekClipboard();
+      window.addEventListener('focus', peekClipboard);
+    }
     return () => {
       onlistenDrop(null);
       window.removeEventListener('focus', peekClipboard);
@@ -75,6 +81,7 @@
 
   async function addPaths(paths: string[]) {
     const infos = await api.statPaths(paths);
+    if (paths.length && !infos.length) say("File moved or deleted", true);
     for (const i of infos) {
       if (!i.is_file) {
         say(`“${i.name}” is a folder. Folders cannot be sent yet.`, true);
@@ -94,8 +101,8 @@
   }
   const URL_RE = /^(https?:\/\/)\S+$/i;
   function addText(raw: string) {
-    const t = raw.trim();
-    if (!t) return;
+    const t = raw;
+    if (!t.length) return;
     if (URL_RE.test(t)) staged.push({ id: nextId++, kind: 'link', label: t.replace(/^https?:\/\//, ''), detail: 'link', value: t, state: 'ready' });
     else staged.push({ id: nextId++, kind: 'text', label: t.length > 48 ? t.slice(0, 48) + '…' : t, detail: `${t.length} characters`, value: t, state: 'ready' });
   }
@@ -150,7 +157,7 @@
         }
         const failed = items.filter((s) => s.state === 'failed').length;
         if (ok) say(queued ? `Sent. ${queued} will arrive when ${c.name} is back` : `Sent to ${c.name}`);
-        if (failed) say(`${failed} could not be sent`, true);
+        if (failed) say(staged.find((s) => s.state === "failed")?.detail || "Could not send", true);
       }
     } finally {
       sending = false;
@@ -164,7 +171,7 @@
   {#if !picking}
     <section class="droppable" class:over={dragging && staged.length > 0} aria-label="Send">
       <div class="panel-head">
-        <span class="meta">Goes straight to the device you pick · nothing is kept</span>
+        <span class="meta">Choose what to send, then pick a device</span>
         <button class="btn btn-primary" onclick={choose}><Icon name="plus" size={15} /> Add files…</button>
       </div>
       {#if staged.length === 0}

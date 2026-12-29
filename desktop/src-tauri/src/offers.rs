@@ -1,28 +1,17 @@
-//! Texts and links other devices sent. They wait here until the user wants them: a link that opens
-//! by itself or a clipboard that changes by itself can be abused. Only for the user's own devices,
-//! and only when turned on, it happens automatically.
-
-use std::sync::Mutex;
-
+//! Share decisions are keyed by the node's one-shot request ID.
+use crate::state::{AppState, SharedState};
 use serde::Serialize;
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_clipboard_manager::ClipboardExt;
+use zima_connect_net::Share;
 
-use crate::state::{AppState, SharedState};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Kind {
-    Text,
-    Link,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Offer {
     pub id: u64,
-    pub kind: Kind,
     pub from_name: String,
-    pub value: String,
+    #[serde(flatten)]
+    pub share: Share,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -42,87 +31,83 @@ pub fn handling(receive: bool, automatic: bool, own_device: bool) -> Handling {
     }
 }
 
-/// The newest few; older ones make room.
 #[derive(Default)]
-pub struct Offers(Mutex<(u64, Vec<Offer>)>);
-
+pub struct Offers(Mutex<Vec<Offer>>);
 impl Offers {
-    const KEEP: usize = 10;
-
-    pub fn add(&self, kind: Kind, from_name: String, value: String) -> Offer {
-        let mut g = self.0.lock().unwrap();
-        g.0 += 1;
-        let o = Offer { id: g.0, kind, from_name, value };
-        g.1.insert(0, o.clone());
-        g.1.truncate(Self::KEEP);
-        o
-    }
-
     pub fn take(&self, id: u64) -> Option<Offer> {
         let mut g = self.0.lock().unwrap();
-        let i = g.1.iter().position(|o| o.id == id)?;
-        Some(g.1.remove(i))
+        let i = g.iter().position(|o| o.id == id)?;
+        Some(g.remove(i))
     }
 
     pub fn all(&self) -> Vec<Offer> {
-        self.0.lock().unwrap().1.clone()
+        self.0.lock().unwrap().clone()
     }
 }
 
-/// Something arrived: ignore it, offer it, or use it right away.
-pub fn arrived(app: &AppHandle, state: &SharedState, kind: Kind, from: &str, from_name: String, value: String) {
+pub fn arrived(app: &AppHandle, state: &SharedState, id: u64, from: &str, from_name: String, share: Share) {
     let own = state.node.contacts().iter().any(|c| c.id == from && c.mine);
     let how = {
         let s = state.settings.lock().unwrap();
-        match kind {
-            Kind::Text => handling(s.clipboard_in, s.clipboard_auto, own),
-            Kind::Link => handling(s.links_in, s.links_auto, own),
+        match &share {
+            Share::File { .. } => handling(true, s.trusted_files.iter().any(|d| d == from), true),
+            Share::Text { .. } => handling(s.clipboard_in, s.clipboard_auto, own),
+            Share::Link { .. } => handling(s.links_in, s.links_auto, own),
         }
     };
+    let offer = Offer { id, from_name, share };
     match how {
-        Handling::Ignore => {}
+        Handling::Ignore => {
+            let _ = state.node.answer_share(id, false);
+        }
         Handling::Automatic => {
-            let _ = perform(app, state, kind, &from_name, &value);
+            if state.node.answer_share(id, true).is_ok() {
+                if let Err(e) = perform(app, state, offer, true) {
+                    state.log("problem", "Could not use shared item", e, false, None);
+                }
+            }
         }
         Handling::Ask => {
-            let o = state.offers.add(kind, from_name, value);
+            let title = format!("Share from {}", offer.from_name);
+            state.offers.0.lock().unwrap().push(offer);
             let _ = app.emit("offers", ());
-            // The text itself may be a password: it is not shown on the lock screen.
-            let (title, body, button) = match kind {
-                Kind::Text => (format!("Text from {}", o.from_name), format!("{} characters", o.value.chars().count()), "Copy"),
-                Kind::Link => (format!("Link from {}", o.from_name), o.value.chars().take(200).collect(), "Open"),
-            };
-            let (a, s) = (app.clone(), state.clone());
-            notify(app, &title, &body, button, move |pressed| {
-                if pressed {
-                    let _ = accept(&a, &s, o.id);
-                } else {
-                    crate::show_main(&a);
-                }
+            let a = app.clone();
+            notify(app, &title, "Open Leven Connect to review the request", "Review", move |_| {
+                crate::show_main(&a)
             });
         }
     }
 }
 
-/// The user wants it.
 pub fn accept(app: &AppHandle, state: &AppState, id: u64) -> Result<(), String> {
-    let o = state.offers.take(id).ok_or("That is no longer here")?;
-    let r = perform(app, state, o.kind, &o.from_name, &o.value);
-    let _ = app.emit("offers", ());
-    r
+    let offer = state.offers.take(id).ok_or("Request expired")?;
+    state.node.answer_share(id, true).map_err(|e| e.to_string())?;
+    perform(app, state, offer, false)
 }
 
-fn perform(app: &AppHandle, state: &AppState, kind: Kind, from: &str, value: &str) -> Result<(), String> {
-    match kind {
-        Kind::Text => {
-            app.clipboard().write_text(value).map_err(|e| e.to_string())?;
-            state.log("clipboard", "Text copied", format!("{} characters from {from}", value.chars().count()), true, None);
+fn perform(app: &AppHandle, state: &AppState, o: Offer, automatic: bool) -> Result<(), String> {
+    let link = matches!(o.share, Share::Link { .. });
+    let value = match o.share {
+        Share::File { .. } => return Ok(()),
+        Share::Link { value } | Share::Text { value } => value,
+    };
+    let title = if link && automatic {
+        open::that(&value).map_err(|e| e.to_string())?;
+        "Link opened"
+    } else {
+        app.clipboard().write_text(&value).map_err(|e| e.to_string())?;
+        if link {
+            "Link copied"
+        } else {
+            "Text copied"
         }
-        Kind::Link => {
-            open::that(value).map_err(|e| e.to_string())?;
-            state.log("link", "Link opened", format!("from {from}"), true, None);
-        }
-    }
+    };
+    state.log_text(
+        if link { "link" } else { "clipboard" },
+        title,
+        format!("from {}", o.from_name),
+        value,
+    );
     Ok(())
 }
 
@@ -132,8 +117,15 @@ fn perform(app: &AppHandle, state: &AppState, kind: Kind, from: &str, value: &st
 pub fn notify(app: &AppHandle, title: &str, body: &str, button: &str, on: impl Fn(bool) + Send + 'static) {
     use tauri_winrt_notification::Toast;
     // Windows only shows notifications of installed apps; a build started by hand borrows an id.
-    let built = std::env::current_exe().is_ok_and(|p| p.parent().is_some_and(|d| d.ends_with("target/debug") || d.ends_with("target/release")));
-    let id = if built { Toast::POWERSHELL_APP_ID.to_string() } else { app.config().identifier.clone() };
+    let built = std::env::current_exe().is_ok_and(|p| {
+        p.parent()
+            .is_some_and(|d| d.ends_with("target/debug") || d.ends_with("target/release"))
+    });
+    let id = if built {
+        Toast::POWERSHELL_APP_ID.to_string()
+    } else {
+        crate::windows_share::app_id().unwrap_or_else(|| app.config().identifier.clone())
+    };
     let r = Toast::new(&id)
         .title(title)
         .text1(body)
@@ -153,7 +145,11 @@ pub fn notify(_app: &AppHandle, title: &str, body: &str, button: &str, on: impl 
     let mut n = notify_rust::Notification::new();
     // Some notification areas read the body as markup.
     let body = body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    n.appname("Zima Connect").summary(title).body(&body).action("default", "Show").action("use", button);
+    n.appname("Leven Connect")
+        .summary(title)
+        .body(&body)
+        .action("default", "Show")
+        .action("use", button);
     // Waits until the notification is used or closed.
     std::thread::spawn(move || match n.show() {
         Ok(h) => h.wait_for_action(|a| match a {
@@ -194,15 +190,14 @@ mod tests {
     }
 
     #[test]
-    fn an_offer_is_used_once_and_old_ones_make_room() {
-        let o = Offers::default();
-        let first = o.add(Kind::Link, "a".into(), "https://x".into());
-        assert_eq!(o.take(first.id), Some(first.clone()));
-        assert_eq!(o.take(first.id), None);
-        for i in 0..50 {
-            o.add(Kind::Text, "a".into(), i.to_string());
-        }
-        assert_eq!(o.all().len(), Offers::KEEP);
-        assert_eq!(o.all()[0].value, "49");
+    fn one_decision_per_share() {
+        let offers = Offers::default();
+        offers.0.lock().unwrap().push(Offer {
+            id: 12,
+            from_name: "A".into(),
+            share: Share::Text { value: "x".into() },
+        });
+        assert!(offers.take(12).is_some());
+        assert!(offers.take(12).is_none());
     }
 }

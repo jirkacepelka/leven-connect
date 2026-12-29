@@ -1,5 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import SendPanel from '$lib/SendPanel.svelte';
+  import Transfers from '$lib/Transfers.svelte';
+  import type { Draft } from '$lib/api';
   import Icon from '$lib/Icon.svelte';
   import Qr from '$lib/Qr.svelte';
   import Dialog from '$lib/Dialog.svelte';
@@ -77,13 +80,30 @@
   }
   let incoming = $state<LsIncoming | null>(null);
 
-  // Texts and links other devices sent: nothing is copied or opened until you say so.
+  let query = $state('');
+  let category = $state('all');
+  let drafts = $state<Draft[]>([]);
+  let filtered = $derived(activities.filter(a =>
+    (category === 'all' || a.kind === category) &&
+    (a.title + ' ' + a.detail + ' ' + (a.path ?? '')).toLowerCase().includes(query.toLowerCase().trim())
+  ));
+  async function systemShares() {
+    try { drafts.push(...await api.systemShares()); } catch (e) { say(errText(e), true); }
+  }
+  async function useActivity(a: Activity, resend = false) {
+    try {
+      if (!resend) say(await api.history(a.id));
+      else drafts.push(a.path ? { path: a.path } : { value: await api.history(a.id, true) });
+    } catch (e) { say(errText(e), true); }
+  }
+
   let offers = $state<Offer[]>([]);
   const loadOffers = () => api.offers().then((o) => (offers = o)).catch(() => {});
   async function acceptOffer(o: Offer) {
     try {
       await api.acceptOffer(o.id);
-      if (o.kind === 'text') say('Copied');
+      say(o.type === 'file' ? 'Receiving…' : 'Copied');
+      refresh();
     } catch (e) {
       say(errText(e), true);
     }
@@ -99,7 +119,7 @@
     if (!i) return;
     try {
       await api.lsDecide(i.session, accept);
-      if (accept) say('Receiving…');
+      if (accept) say(i.message != null ? 'Accepted' : 'Receiving…');
     } catch (e) {
       say(errText(e), true);
     }
@@ -164,8 +184,14 @@
     import('@tauri-apps/api/event')
       .then(async ({ listen }) => {
         unlistenLs.push(await listen<LsIncoming>('ls-incoming', (e) => (incoming = e.payload)));
-        unlistenLs.push(await listen('ls-done', () => refresh()));
+        unlistenLs.push(await listen<string | null>('ls-done', ({payload}) => {
+          if (payload && incoming?.session === payload) incoming = null;
+          refresh();
+        }));
         unlistenLs.push(await listen('offers', loadOffers));
+        unlistenLs.push(await listen('system-share', systemShares));
+        loadOffers();
+        systemShares();
         // Some events were lost: load everything again, also what only events tell.
         unlistenLs.push(
           await listen('resync', () => {
@@ -373,7 +399,7 @@
   <aside class="side" class:collapsed aria-label="Navigation">
     <div class="mark">
       <span class="glyph"><Logo size={30} /></span>
-      <div class="txt"><b>Zima Connect</b><span>{household ? household.info.household : 'Not connected to a server'}</span></div>
+      <div class="txt"><b>Leven Connect</b><span>{household ? household.info.household : 'Local Connect'}</span></div>
     </div>
 
     <nav class="nav">
@@ -388,10 +414,10 @@
           </button>
         {/each}
       {/each}
-      {#if loaded && contacts.length === 0}<p class="empty-side">No other devices yet.</p>{/if}
       <button class="item add" onclick={() => (addOpen = household ? 'show' : 'server')}><Icon name="plus" size={16} /><span class="lbl">Add device</span></button>
 
       <div class="group">Together</div>
+      <button class="item" aria-current={view === 'activity' ? 'page' : undefined} onclick={() => go('activity')}><Icon name="activity" size={16} /><span class="lbl">Activity</span></button>
       {#if household}
         <button class="item" aria-current={view === 'people' ? 'page' : undefined} onclick={() => go('people')}><Icon name="users" size={16} /><span class="lbl">People</span></button>
       {/if}
@@ -414,32 +440,35 @@
           <button class="upd" onclick={() => (updateOpen = true)}>Update</button>
         </div>
       {/if}
-      {#each offers as o (o.id)}
-        <div class="banner" role="status">
-          <Icon name={o.kind === 'link' ? 'globe' : 'clipboard'} size={16} />
-          <div class="grow offer"><b>{o.kind === 'link' ? 'Link' : 'Text'} from {o.from_name}</b> {o.value.slice(0, 200)}</div>
-          <button class="link" onclick={() => dismissOffer(o)}>Dismiss</button>
-          <button class="upd" onclick={() => acceptOffer(o)}>{o.kind === 'link' ? 'Open' : 'Copy'}</button>
-        </div>
-      {/each}
       {#if !loaded}
         <div class="center"><div class="spinner"></div></div>
       {:else if view === 'settings'}
-        <SettingsView name={identity?.name ?? ''} {household} {say} onRenamed={(n) => identity && (identity = { ...identity, name: n })} onAddDevice={() => (addOpen = household ? 'show' : 'server')} onLeave={() => (leaving = true)} onCheckUpdate={() => checkUpdate(true)} />
+        <SettingsView {contacts} name={identity?.name ?? ''} {household} {say} onRenamed={(n) => identity && (identity = { ...identity, name: n })} onAddDevice={() => (addOpen = household ? 'show' : 'server')} onLeave={() => (leaving = true)} onCheckUpdate={() => checkUpdate(true)} />
       {:else if view === 'home'}
-        <Home {contacts} {household} {activities} {nearby} {dragging} {overId} {now} drop={homeDrop} {say} onOpenDevice={(id) => go('device', id)} onAdd={() => (addOpen = household ? 'show' : 'server')} onShowActivity={() => go('activity')} onlistenDrop={(h) => (dropHandler = h)} onReveal={(p) => api.reveal(p)} onRefresh={refresh} />
+        <Home {useActivity} {contacts} {household} {activities} {nearby} {dragging} {overId} {now} drop={homeDrop} {say} onOpenDevice={(id) => go('device', id)} onAdd={() => (addOpen = household ? 'show' : 'server')} onShowActivity={() => go('activity')} onlistenDrop={(h) => (dropHandler = h)} onReveal={(p) => api.reveal(p)} onRefresh={refresh} />
       {:else if view === 'activity'}
         <div class="title-row"><div><h1>Activity</h1><div class="finding">What was sent and received on this computer.</div></div></div>
         <section class="card">
-          {#each activities as a (a.id)}
+          <div class="history-tools">
+            <input type="search" class="field grow" placeholder="Search history" aria-label="Search history" bind:value={query} />
+            <select class="field" aria-label="Filter history" bind:value={category}>
+              <option value="all">All activity</option><option value="file">Files</option>
+              <option value="clipboard">Text</option><option value="link">Links</option>
+              <option value="notification">Notifications</option>
+            </select>
+          </div>
+          {#each filtered as a (a.id)}
             <div class="row">
               <Icon name={a.ok ? activityIcon(a.kind) : 'alert'} size={18} />
-              <div class="grow"><div class="name">{a.title}</div><div class="sub">{a.detail}</div></div>
+              <button class="grow history-item" disabled={!a.path && !a.can_copy} onclick={() => useActivity(a)}>
+                <span class="name">{a.title}</span><span class="sub">{a.detail}</span>
+              </button>
+              {#if a.path || a.can_copy}<button class="link" onclick={() => useActivity(a,true)}>Send again</button>{/if}
               {#if a.path}<button class="link" onclick={() => api.reveal(a.path!)}>Show</button>{/if}
               <span class="sub num">{ago(a.ts)}</span>
             </div>
           {:else}
-            <div class="empty-line" style="border-top:0">Nothing yet. Things you send and receive show up here.</div>
+            <div class="empty-line" style="border-top:0">No matching activity.</div>
           {/each}
         </section>
       {:else if view === 'people' && household}
@@ -457,7 +486,7 @@
             <p>
               {household
                 ? 'No other devices yet. Add a phone or computer: ask the server owner for an invitation, or pair directly.'
-                : 'Join your Zima Connect server once and your devices find each other automatically. No account, no domain, no open port.'}
+                : 'Join your Leven Connect server once and your devices find each other automatically. No account, no domain, no open port.'}
             </p>
             <div class="hero-actions">
               <button class="btn btn-primary" onclick={() => (addOpen = household ? 'show' : 'server')}>{household ? 'Add device' : 'Join server'}</button>
@@ -470,8 +499,40 @@
   </main>
 </div>
 
-{#if incoming}
+{#if drafts.length && loaded}
+  {#key drafts[0]}
+    <SendPanel initial={drafts[0]} {contacts} {nearby} {dragging} {say} {refresh} onlistenDrop={(h) => (dropHandler = h)} onclose={() => drafts.shift()} />
+  {/key}
+{/if}
+<Transfers {refresh} />
+
+{#if offers.length}
+  {@const o = offers[0]}
+  {#key o.id}
+    <Dialog title="Incoming share" onclose={() => dismissOffer(o)}>
+      <p class="lead"><b>{o.from_name}</b> wants to share {o.type === 'text' ? 'text' : 'a ' + o.type}.</p>
+      <div class="share-preview">
+        {#if o.type === 'file'}
+          {#if o.preview}<img src={'data:image/png;base64,' + o.preview} alt="Preview of {o.name}" />
+          {:else}<Icon name="file" size={36} />{/if}
+          <b>{o.name}</b><span class="sub">{size(o.size)}</span>
+        {:else}
+          <div class="share-text">{o.value.slice(0,2000)}{o.value.length > 2000 ? '…' : ''}</div>
+        {/if}
+      </div>
+      <div class="actions">
+        <span class="sub grow">Local Connect{offers.length > 1 ? ' · ' + offers.length + ' waiting' : ''}</span>
+        <button class="btn btn-secondary" onclick={() => dismissOffer(o)}>Decline</button>
+        <button class="btn btn-primary" onclick={() => acceptOffer(o)}>{o.type === 'file' ? 'Accept' : 'Copy'}</button>
+      </div>
+    </Dialog>
+  {/key}
+{:else if incoming}
   <Dialog title="Incoming from a device nearby" onclose={() => decideIncoming(false)}>
+    {#if incoming.message != null}
+      <p class="lead"><b>{incoming.from}</b> wants to share text via LocalSend.</p>
+      <div class="share-preview"><div class="share-text">{incoming.message.slice(0,2000)}{incoming.message.length > 2000 ? '…' : ''}</div></div>
+    {:else}
     <p class="lead"><b>{incoming.from} wants to send you {incoming.files.length === 1 ? 'a file' : `${incoming.files.length} files`}</b></p>
     <ul class="files">
       {#each incoming.files.slice(0, 6) as f (f.id)}<li>{f.name} <span class="sub num">{size(f.size)}</span></li>{/each}
@@ -479,9 +540,10 @@
     </ul>
     {#if incoming.pin}<p class="lead">PIN <b class="num">{incoming.pin}</b>: accept only if the other device shows the same.</p>{/if}
     <div class="sub">{totalSize(incoming)} in total. Sent with {incoming.via ?? 'LocalSend'}.</div>
+    {/if}
     <div class="actions">
       <button class="btn btn-secondary" onclick={() => decideIncoming(false)}>Decline</button>
-      <button class="btn btn-primary" onclick={() => decideIncoming(true)}>Accept</button>
+      <button class="btn btn-primary" onclick={() => decideIncoming(true)}>{incoming.message != null ? 'Copy' : 'Accept'}</button>
     </div>
   </Dialog>
 {/if}
@@ -507,7 +569,7 @@
 
 {#if invite}
   <Dialog title={invite.label} onclose={() => (invite = null)}>
-    <p class="lead">On the new device install Zima Connect, choose <b>Add device, Join server</b> and paste or scan this code. It works once and expires in 24 hours.</p>
+    <p class="lead">On the new device install Leven Connect, choose <b>Add device, Join server</b> and paste or scan this code. It works once and expires in 24 hours.</p>
     <div class="codebox">{invite.code}</div>
     <div class="qr"><Qr text={invite.code} /></div>
     <div class="actions">
@@ -557,21 +619,17 @@
   }
   .app {
     display: grid;
-    grid-template-columns: 252px 1fr;
-    gap: 6px;
-    transition: grid-template-columns 0.18s;
+    grid-template-columns: 208px minmax(0, 1fr);
+    transition: grid-template-columns 260ms cubic-bezier(.3,0,.1,1);
     height: 100vh;
-    padding: 14px 14px 14px 14px;
     background: var(--ground);
   }
   .side {
     display: flex;
     flex-direction: column;
-    padding: 20px 12px 12px;
-    border-radius: var(--radius-card);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: 0 18px 44px -26px rgb(0 0 0 / 0.38);
+    padding: 24px 12px 12px;
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
     overflow: hidden;
     min-height: 0;
   }
@@ -592,7 +650,7 @@
     height: 28px;
     display: grid;
     place-items: center;
-    border-radius: 6px;
+    border-radius: 8px;
     color: var(--muted);
   }
   .fold:hover {
@@ -609,7 +667,6 @@
   .side.collapsed .txt,
   .side.collapsed .lbl,
   .side.collapsed .group,
-  .side.collapsed .empty-side,
   .side.collapsed .who {
     display: none;
   }
@@ -635,13 +692,15 @@
   }
   .mark b {
     display: block;
-    font-weight: 600;
+    font-weight: 500;
+    font-size: 14px;
+    white-space: nowrap;
   }
   .mark span {
     display: block;
     font-size: 12px;
     color: var(--muted);
-    max-width: 170px;
+    max-width: 124px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -661,10 +720,10 @@
     align-items: center;
     gap: 10px;
     width: 100%;
-    min-height: 32px;
+    min-height: 44px;
     margin-bottom: 2px;
     padding: 6px 8px;
-    border-radius: 6px;
+    border-radius: 8px;
     color: var(--muted);
     text-align: left;
   }
@@ -674,7 +733,8 @@
   }
   .item[aria-current='page'] {
     background: var(--active);
-    color: var(--text);
+    color: var(--hue);
+    font-weight: 500;
   }
   .item .lbl {
     flex: 1;
@@ -685,11 +745,6 @@
   }
   .item.add {
     margin-top: 4px;
-  }
-  .empty-side {
-    color: var(--muted);
-    padding: 4px 8px;
-    margin: 0;
   }
   .me {
     display: flex;
@@ -724,7 +779,7 @@
   .main {
     overflow-y: auto;
     min-width: 0;
-    padding: 30px 40px 64px;
+    padding: 32px clamp(24px, 3vw, 48px) 64px;
     outline: 2px solid transparent;
     outline-offset: -8px;
     transition: outline-color 0.12s;
@@ -733,7 +788,7 @@
     outline-color: var(--hue);
   }
   .content {
-    max-width: 960px;
+    max-width: 880px;
     margin: 0 auto;
   }
   .center {
@@ -760,7 +815,7 @@
   .upd {
     height: 26px;
     padding: 0 12px;
-    border-radius: 6px;
+    border-radius: 8px;
     background: var(--primary);
     color: var(--primary-ink);
     font-weight: 500;
@@ -769,11 +824,11 @@
     flex: 1;
     min-width: 200px;
   }
-  .banner .offer {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+  .history-tools { display:flex; gap:12px; padding:16px; }
+  .history-tools select { width:auto; }
+  .share-preview { display:grid; justify-items:center; gap:8px; background:var(--sidebar); padding:16px; border-radius:8px; overflow-wrap:anywhere; }
+  .share-preview img { max-height:160px; max-width:100%; border-radius:8px; }
+  .share-text { white-space:pre-wrap; overflow:auto; max-height:30vh; width:100%; unicode-bidi:plaintext; }
   .hero {
     max-width: 420px;
   }

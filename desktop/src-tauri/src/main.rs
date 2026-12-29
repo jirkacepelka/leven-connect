@@ -10,6 +10,24 @@ mod remote;
 mod settings;
 mod state;
 mod updater;
+#[cfg(windows)]
+mod windows_share;
+
+#[tauri::command]
+fn packaged_windows() -> bool {
+    #[cfg(windows)]
+    { windows_share::app_id().is_some() }
+    #[cfg(not(windows))]
+    { false }
+}
+
+#[tauri::command]
+fn take_system_shares() -> Vec<serde_json::Value> {
+    #[cfg(windows)]
+    { windows_share::take() }
+    #[cfg(not(windows))]
+    { Vec::new() }
+}
 
 use std::sync::Arc;
 
@@ -44,7 +62,7 @@ fn show_main(app: &tauri::AppHandle) {
 fn asks_nearby(app: &tauri::AppHandle, from: &str, n: usize, pin: &str) {
     let title = format!("{from} wants to send you {n} item{}", if n == 1 { "" } else { "s" });
     let a = app.clone();
-    offers::notify(app, &title, &format!("{pin}Open Zima Connect to accept or decline"), "Open", move |_| show_main(&a));
+    offers::notify(app, &title, &format!("{pin}Open Leven Connect to accept or decline"), "Open", move |_| show_main(&a));
 }
 
 /// Events were lost in a burst. Say so and let the window load everything again.
@@ -56,10 +74,15 @@ fn missed<T>(app: &tauri::AppHandle, state: &AppState, next: Next<T>) {
 }
 
 fn main() {
+    #[cfg(windows)]
+    windows_share::activate();
     let mut builder = tauri::Builder::default();
     // One copy per computer (the tray copy is reused). Several copies on purpose: ZC_DATA_DIR.
     if std::env::var_os("ZC_DATA_DIR").is_none() {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)));
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app);
+            let _ = app.emit("system-share", ());
+        }));
     }
     builder
         .plugin(tauri_plugin_notification::init())
@@ -79,7 +102,7 @@ fn main() {
                 .path()
                 .download_dir()
                 .unwrap_or_else(|_| data_dir.clone())
-                .join("Zima Connect");
+                .join("Leven Connect");
             let cfg = NodeConfig {
                 data_dir,
                 download_dir,
@@ -94,13 +117,13 @@ fn main() {
             let download_dir_copy = cfg.download_dir.clone();
             // Previews of shelf files are served from the cache folder through the asset protocol.
             let _ = app.asset_protocol_scope().allow_directory(cfg.data_dir.join("shelf-cache"), true);
-            let node = match tauri::async_runtime::block_on(Node::start(cfg)) {
+            let node = match tauri::async_runtime::block_on(Node::start_interactive(cfg)) {
                 Ok(n) => n,
                 Err(e) => {
                     // Without this the app would just vanish.
                     rfd::MessageDialog::new()
                         .set_level(rfd::MessageLevel::Error)
-                        .set_title("Zima Connect could not start")
+                        .set_title("Leven Connect could not start")
                         .set_description(format!("{e:#}"))
                         .show();
                     std::process::exit(1);
@@ -144,7 +167,7 @@ fn main() {
             let state = Arc::new(AppState::new(node.clone(), ls.clone(), qs.clone(), data_dir_copy, prefs));
             for p in node.problems().into_iter().chain(settings_problem) {
                 state.log("problem", "Some saved data was damaged", p.clone(), false, None);
-                let _ = app.notification().builder().title("Zima Connect: some saved data was damaged").body(p).show();
+                let _ = app.notification().builder().title("Leven Connect: some saved data was damaged").body(p).show();
             }
             {
                 let handle = app.handle().clone();
@@ -166,8 +189,7 @@ fn main() {
                                 let _ = handle.emit("ls-done", ());
                             }
                             QsEvent::Text { from, text, url } => {
-                                let shown: String = text.chars().take(200).collect();
-                                state.log(if url { "link" } else { "clipboard" }, if url { "Received a link" } else { "Received a text" }, format!("from {from} with Quick Share: {shown}"), true, None);
+                                state.log_text(if url { "link" } else { "clipboard" }, if url { "Received a link" } else { "Received a text" }, format!("from {from} with Quick Share"), text);
                                 let _ = handle.emit("ls-done", ());
                             }
                             QsEvent::Done { .. } => {
@@ -180,6 +202,7 @@ fn main() {
             {
                 let handle = app.handle().clone();
                 let state = state.clone();
+                ls.set_messages(true);
                 let mut rx = ls.subscribe();
                 tauri::async_runtime::spawn(async move {
                     while let Some(next) = next_event(&mut rx).await {
@@ -190,20 +213,27 @@ fn main() {
                         match ev {
                             LsEvent::Incoming { session, from, files } => {
                                 asks_nearby(&handle, &from, files.len(), "");
-                                let _ = handle.emit("ls-incoming", serde_json::json!({ "session": session, "from": from, "files": files, "via": "LocalSend" }));
+                                let message = state.localsend.message_preview(&session);
+                                let _ = handle.emit("ls-incoming", serde_json::json!({ "session": session, "from": from, "files": files, "via": "LocalSend", "message": message }));
                             }
                             LsEvent::Received { from, name, path, size } => {
                                 state.log("file", format!("Received {name}"), format!("from {from} with LocalSend ({} KB)", size / 1024), true, Some(path));
                                 let _ = handle.emit("ls-done", ());
                             }
-                            LsEvent::Done { .. } | LsEvent::Missed { .. } => {
-                                let _ = handle.emit("ls-done", ());
+                            LsEvent::Done { session } | LsEvent::Missed { session, .. } => {
+                                let _ = handle.emit("ls-done", session);
                             }
                             LsEvent::NoSpace { from } => {
                                 state.log("problem", "Not enough space", format!("Files from {from} did not fit on the disk"), false, None);
                             }
-                            // Messages stay off here, they arrive as files.
-                            LsEvent::Message { .. } | LsEvent::Peers => {}
+                            LsEvent::Message { text, from } => {
+                                use tauri_plugin_clipboard_manager::ClipboardExt;
+                                let link = text.starts_with("https://") || text.starts_with("http://");
+                                let copied = handle.clipboard().write_text(&text).is_ok();
+                                state.log_text(if link { "link" } else { "clipboard" }, if copied { "Copied" } else { "Received text" }, format!("from {from} with LocalSend"), text);
+                                let _ = handle.emit("ls-done", ());
+                            }
+                            LsEvent::Peers => {}
                         }
                     }
                 });
@@ -221,13 +251,13 @@ fn main() {
                 *state.dav.lock().unwrap() = at;
             }
 
-            // Tray: Zima Connect keeps running in the background.
-            let open = MenuItem::with_id(app, "open", "Open Zima Connect", true, None::<&str>)?;
+            // Tray: Leven Connect keeps running in the background.
+            let open = MenuItem::with_id(app, "open", "Open Leven Connect", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let nearby = MenuItem::with_id(app, "nearby", "Show to people nearby for 10 minutes", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &nearby, &quit])?;
             let mut tray = TrayIconBuilder::with_id("main")
-                .tooltip("Zima Connect")
+                .tooltip("Leven Connect")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, ev| match ev.id().as_ref() {
@@ -262,9 +292,15 @@ fn main() {
                         continue;
                     };
                     match ev {
-                        Event::Clipboard { from, from_name, text } => {
-                            offers::arrived(&handle, &state, offers::Kind::Text, &from, from_name, text);
+                        Event::ShareRequest { req_id, from, from_name, share } => {
+                            offers::arrived(&handle, &state, req_id, &from, from_name, share);
                         }
+                        Event::ShareClosed { req_id } => {
+                            state.offers.take(req_id);
+                            let _ = handle.emit("offers", ());
+                        }
+                        transfer @ Event::Transfer { .. } => { let _ = handle.emit("transfer", transfer); }
+                        Event::Clipboard { .. } | Event::OpenUrl { .. } => {}
                         Event::FileReceived { from_name, name, path, size, .. } => {
                             state.log(
                                 "file",
@@ -313,9 +349,7 @@ fn main() {
                             }
                             let _ = handle.emit("phone-state", serde_json::json!({ "from": from, "from_name": from_name, "state": st, "number": number, "name": name }));
                         }
-                        Event::OpenUrl { from, from_name, url } => {
-                            offers::arrived(&handle, &state, offers::Kind::Link, &from, from_name, url);
-                        }
+
                         Event::Battery { from, percent, charging, .. } => {
                             state.batteries.lock().unwrap().insert(from, (percent, charging));
                         }
@@ -336,7 +370,7 @@ fn main() {
                             let _ = handle
                                 .notification()
                                 .builder()
-                                .title("Zima Connect")
+                                .title("Leven Connect")
                                 .body(format!("{from_name} is looking for this computer"))
                                 .show();
                         }
@@ -426,6 +460,10 @@ fn main() {
             commands::pair_device,
             commands::unpair_device,
             commands::set_peer_caps,
+            packaged_windows,
+            take_system_shares,
+            commands::cancel_transfer,
+            commands::history_action,
             commands::get_offers,
             commands::accept_offer,
             commands::dismiss_offer,
@@ -438,5 +476,5 @@ fn main() {
             commands::reveal_path,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Zima Connect application");
+        .expect("error while running Leven Connect application");
 }

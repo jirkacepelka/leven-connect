@@ -145,7 +145,7 @@
       <button class="btn btn-secondary" disabled={!control} onclick={() => send({ op: 'key', name: 'notifications' })}>Notifications</button>
       <span class="sub num fps">{fps} fps</span>
     </div>
-    {#if !control}<div class="sub">Viewing only. To touch it from here, turn on Zima Connect in the phone's Accessibility settings.</div>{/if}
+    {#if !control}<div class="sub">Viewing only. To touch it from here, turn on Leven Connect in the phone's Accessibility settings.</div>{/if}
   {/if}
 </div>
 
