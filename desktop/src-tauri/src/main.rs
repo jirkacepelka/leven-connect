@@ -196,9 +196,14 @@ fn main() {
                                 state.log("file", format!("Received {name}"), format!("from {from} with LocalSend ({} KB)", size / 1024), true, Some(path));
                                 let _ = handle.emit("ls-done", ());
                             }
-                            LsEvent::Done { .. } => {
+                            LsEvent::Done { .. } | LsEvent::Missed { .. } => {
                                 let _ = handle.emit("ls-done", ());
                             }
+                            LsEvent::NoSpace { from } => {
+                                state.log("problem", "Not enough space", format!("Files from {from} did not fit on the disk"), false, None);
+                            }
+                            // Messages stay off here, they arrive as files.
+                            LsEvent::Message { .. } | LsEvent::Peers => {}
                         }
                     }
                 });
