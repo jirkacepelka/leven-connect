@@ -108,12 +108,18 @@ Both work without pairing, a household or a `Node`:
 
 - Give every program its own `data_dir`. It holds the LocalSend identity, and two programs with the
   same one do not see each other.
-- A device is hidden until `show_for(time)`. Offer it as "visible for ten minutes", not as a
-  permanent switch.
+- A device is hidden until `show_for(time)`. Offer it as "visible for ten minutes"; a longer time
+  is a decision the person has to make and be able to see. `show_for(Duration::ZERO)` hides it.
+- LocalSend listens on nothing while hidden. `look_around()` opens its ports for 30 seconds, so
+  call it again while a list of devices stays on screen.
 - Nothing is saved before `decide(session, true)`. Ask the person, with the sender and the files;
   with Quick Share also show the four digit PIN.
-- LocalSend's port can be taken by the LocalSend app itself. Then start with port 0: sending works
-  and the real port is announced.
+- LocalSend's port can be taken by the LocalSend app itself. Then another free one is used and
+  announced.
+
+LocalSend only: `send_with_progress`, `send_text`, `set_messages` (accepted messages come as an
+event instead of a file), `pending` (the open question, for a window that was restarted) and
+`SendError`, which says why sending failed.
 
 ## Making it native
 

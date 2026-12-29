@@ -31,7 +31,7 @@ impl Drop for Receiving {
 }
 
 /// Refuse a file that does not fit. When the system cannot tell, the attempt will.
-fn check_room(dir: &Path, size: u64) -> Result<()> {
+pub(crate) fn check_room(dir: &Path, size: u64) -> Result<()> {
     match fs4::available_space(dir) {
         Ok(free) if free < size => bail!(Refused::new(Code::Full, "not enough free space")),
         _ => Ok(()),
