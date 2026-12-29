@@ -348,6 +348,11 @@ impl Node {
     ) -> Result<(Response, RecvStream)> {
         let (mut send, mut recv) = ctx(link.conn.open_bi().await)?;
         write_introduced(&mut send, req).await?;
+        if matches!(req, Request::File { ready: true, .. })
+            && !matches!(self.read_answer(link, &mut recv).await?, Response::Ok)
+        {
+            bail!("Expected file acceptance");
+        }
         let small = body.is_none();
         // The other side may answer (and stop listening) before it has everything.
         match send_body(&mut send, body).await {
@@ -408,14 +413,14 @@ impl Node {
             {
                 bail!(
                     "the other device ended the connection without an answer. \
-                     It may have an older version of Zima Connect"
+                     It may have an older version of Leven Connect"
                 )
             }
             Err(e) => return Err(e),
         };
         link.touch();
         let Some(resp) = parse(&frame)? else {
-            bail!("the other device has a newer version of Zima Connect. Update this one")
+            bail!("the other device has a newer version of Leven Connect. Update this one")
         };
         if let Response::Err { message, code } = resp {
             return Err(Refused { code, message }.into());
@@ -580,7 +585,20 @@ async fn send_body(send: &mut SendStream, body: Option<Body>) -> Result<()> {
                 bail!("file changed while sending");
             }
         }
+        Some(Body::Upload(mut file, len, progress)) => {
+            let mut buf = vec![0; 128 * 1024];
+            let mut done = 0;
+            progress.update(0);
+            while done < len {
+                let count = (len - done).min(buf.len() as u64) as usize;
+                file.read_exact(&mut buf[..count]).await?;
+                send.write_all(&buf[..count]).await?;
+                done += count as u64;
+                progress.update(done);
+            }
+        }
         Some(Body::Sealed {
+            progress,
             mut file,
             size,
             mut sealer,
@@ -594,6 +612,7 @@ async fn send_body(send: &mut SendStream, body: Option<Body>) -> Result<()> {
                 remaining -= n as u64;
                 let last = remaining == 0;
                 send.write_all(&sealer.seal(&buf[..n], last)?).await?;
+                progress.update(size - remaining);
                 if last {
                     break;
                 }

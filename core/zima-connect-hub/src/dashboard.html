@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Zima Connect</title>
+<title>Leven Connect</title>
 <link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 /* Geist (SIL OFL 1.1, Vercel), served by this server so it works without internet. */
@@ -326,7 +326,7 @@ const route = () => location.hash.slice(1) || 'overview';
 function viewAuth() {
   const first = !session.configured;
   $('#app').innerHTML = `<main class="auth-wrap"><form class="auth" id="f">
-    <div class="mark"><span class="mark-glyph">${icon('mark', 17)}</span><div><b>Zima Connect</b><span>Household server</span></div></div>
+    <div class="mark"><span class="mark-glyph">${icon('mark', 17)}</span><div><b>Leven Connect</b><span>Household server</span></div></div>
     <h1>${first ? 'Set an administrator password' : 'Sign in'}</h1>
     <p>${first ? 'You will use it to add people and devices and to decide what they may do for each other.' : 'Enter the administrator password for this server.'}</p>
     <div class="stack">
@@ -352,7 +352,7 @@ function shell(r, title, body) {
   const people = S.users.map(u => `<button class="nav-item" data-go="person/${u.id}" ${r === 'person/' + u.id ? 'aria-current="page"' : ''}>${av(u, 's')}<span class="lbl">${esc(u.name)}</span></button>`).join('');
   return `<div class="shell">
     <aside class="side" id="side" aria-label="Navigation">
-      <div class="mark"><span class="mark-glyph">${icon('mark', 17)}</span><div><b>Zima Connect</b><span>${esc(S.household)}</span></div></div>
+      <div class="mark"><span class="mark-glyph">${icon('mark', 17)}</span><div><b>Leven Connect</b><span>${esc(S.household)}</span></div></div>
       <nav class="nav">
         <button class="nav-item" data-go="overview" ${r === 'overview' ? 'aria-current="page"' : ''}>${icon('overview')}<span class="lbl">Overview</span>${pending ? `<span class="count num" title="Invitations waiting">${pending}</span>` : ''}</button>
         <div class="nav-group">People</div>
@@ -502,7 +502,7 @@ function pagePerson(u) {
   const colour = `<div class="section"><div><h2>Colour</h2><div class="desc">Shown for ${esc(u.name)} on every screen: this dashboard, computers and phones.</div></div>
     <div class="panel card"><div class="swatches" role="radiogroup" aria-label="Colour of ${esc(u.name)}">${PALETTE.map(h => `<button class="swatch" role="radio" aria-checked="${u.hue === h}" aria-label="Colour ${h}" data-colour="${u.id}|${h}" style="--h:${h}"></button>`).join('')}</div></div></div>`;
 
-  const role = `<div class="section"><div><h2>Managing the household</h2><div class="desc">Lets ${esc(u.name)} add people and devices and change permissions from the Zima Connect app, as you can here.</div></div>
+  const role = `<div class="section"><div><h2>Managing the household</h2><div class="desc">Lets ${esc(u.name)} add people and devices and change permissions from the Leven Connect app, as you can here.</div></div>
     <div class="panel card"><div class="kv"><div class="k"><div class="name">Manages household</div><div class="sub">${u.role === 'owner' ? 'On' : 'Off'}</div></div>${toggle(`role:${u.id}`, u.role === 'owner', `Manages household`)}</div></div></div>`;
 
   const pairs = others.map(o => {
@@ -665,7 +665,7 @@ async function inviteFor(u) {
 }
 function codeSheet(title, code, qr) {
   sheet(`<h3>${esc(title)}</h3>
-    <ol class="steps"><li>Install Zima Connect on the phone or computer.</li><li>Choose Add device, then Join server.</li><li>Scan this code, or copy and paste it.</li></ol>
+    <ol class="steps"><li>Install Leven Connect on the phone or computer.</li><li>Choose Add device, then Join server.</li><li>Scan this code, or copy and paste it.</li></ol>
     <div class="qr" role="img" aria-label="QR code">${qr}</div>
     <div class="code">${esc(code)}</div>
     <div class="sub" style="margin-top:8px">Works once and expires in 24 hours.</div>

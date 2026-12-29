@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts the newest Zima Connect server: the one in the image, or the one the dashboard
+# Starts the newest Leven Connect server: the one in the image, or the one the dashboard
 # downloaded into /data/bin ("Update and restart"). An update exits with code 42.
 IMG="${ZC_IMAGE_BIN:-/usr/local/bin/zima-connect-hub}"
 UPD="${ZC_DATA_DIR:-/data}/bin/zima-connect-hub"

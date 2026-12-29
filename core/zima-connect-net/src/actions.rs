@@ -284,17 +284,47 @@ impl Node {
             .and_then(|n| n.to_str())
             .ok_or_else(|| anyhow!("bad file name"))?
             .to_string();
+        let mut transfer = Transfer::new(self, &name, size, true);
+        tokio::select! {
+            _ = &mut transfer.1 => bail!("Transfer cancelled"),
+            result = self.upload(peer_id,path,name,size,transfer.0.clone()) => result,
+        }
+    }
+
+    async fn upload(
+        &self,
+        peer_id: &str,
+        path: &Path,
+        name: String,
+        size: u64,
+        progress: Progress,
+    ) -> Result<Delivery> {
+        self.can_send(peer_id, Some(Cap::Files))?;
         let file = tokio::fs::File::open(path).await?;
+        if self.about(peer_id).is_none() {
+            let _ = self.ping(peer_id).await;
+        }
+        let ready = self.about(peer_id).is_some_and(|a| a.can("file_ready"));
+        let preview = if ready {
+            let source = path.to_owned();
+            tokio::task::spawn_blocking(move || shares::thumbnail(&source))
+                .await
+                .unwrap_or_default()
+        } else {
+            None
+        };
         let req = Request::File {
             name: name.clone(),
             size,
+            ready,
+            preview,
         };
         match self
             .request_peer(
                 peer_id,
                 req,
                 Some(Cap::Files),
-                Some(Body::Plain(file, size)),
+                Some(Body::Upload(file, size, progress.clone())),
             )
             .await
         {
@@ -312,6 +342,7 @@ impl Node {
                 };
                 let file = tokio::fs::File::open(path).await?;
                 let body = Body::Sealed {
+                    progress,
                     file,
                     size,
                     sealer: Box::new(sealer),

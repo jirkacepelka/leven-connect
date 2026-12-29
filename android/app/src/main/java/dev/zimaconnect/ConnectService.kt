@@ -105,7 +105,7 @@ class ConnectService : Service() {
         )
         return NotificationCompat.Builder(this, ZimaConnectApp.CH_SERVICE)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Zima Connect")
+            .setContentTitle("Leven Connect")
             .setContentText("Ready to receive from your devices")
             .setContentIntent(open)
             .setOngoing(true)
@@ -119,8 +119,9 @@ class ConnectService : Service() {
             "received" -> {
                 val name = ev.getString("name")
                 val from = ev.getString("from")
-                val shown = saveToDownloads(File(ev.getString("path")), name)
-                AppModel.log("file", "Received $name", "from $from with LocalSend · $shown")
+                val saved = publishDownload(this, File(ev.getString("path")))
+                val shown = saved.folder
+                AppModel.log("file", "Received $name", "from $from with LocalSend · $shown", uri = saved.uri)
                 notify("File from $from", "$name saved in $shown")
             }
             "lagged" -> scope.launch { missed(ev) }
@@ -136,6 +137,9 @@ class ConnectService : Service() {
 
     private suspend fun handle(ev: JSONObject) {
         when (ev.optString("kind")) {
+            "share_request" -> Sharing.offer(this, ev, nextId++)
+            "share_closed" -> Sharing.close(this, ev.getLong("req_id"))
+            "transfer" -> Sharing.progress(ev)
             "clipboard" -> {
                 val text = ev.getString("text")
                 val from = ev.getString("from_name")
@@ -151,8 +155,9 @@ class ConnectService : Service() {
             "file_received" -> {
                 val name = ev.getString("name")
                 val from = ev.getString("from_name")
-                val shown = saveToDownloads(File(ev.getString("path")), name)
-                AppModel.log("file", "Received $name", "from $from · $shown")
+                val saved = publishDownload(this, File(ev.getString("path")))
+                val shown = saved.folder
+                AppModel.log("file", "Received $name", "from $from · $shown", uri = saved.uri)
                 notify("File from $from", "$name saved in $shown")
             }
             "notification" -> {
@@ -263,21 +268,6 @@ class ConnectService : Service() {
         } // fails silently when the notification permission was not granted
     }
 
-    /** Move a received file into the public Downloads/Zima Connect folder. Returns where it ended up. */
-    private fun saveToDownloads(file: File, name: String): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "the app's folder"
-        return runCatching {
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, name)
-                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Zima Connect")
-            }
-            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: error("no uri")
-            contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
-            file.delete()
-            "Downloads/Zima Connect"
-        }.getOrDefault("the app's folder")
-    }
 }
 
 /**

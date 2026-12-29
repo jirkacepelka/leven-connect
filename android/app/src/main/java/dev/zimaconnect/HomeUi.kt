@@ -215,7 +215,7 @@ fun HomePage(onOpen: (String) -> Unit, onAdd: () -> Unit, onHousehold: () -> Uni
                 }
             }
             if (household == null) {
-                Text("The shelf lives on your Zima Connect server. Join the server first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("The shelf lives on your Leven Connect server. Join the server first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else if (AppModel.shelf.isEmpty()) {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)).clickable { pick() }.padding(24.dp),
@@ -265,7 +265,7 @@ fun HomePage(onOpen: (String) -> Unit, onAdd: () -> Unit, onHousehold: () -> Uni
                         Text("Connect your devices", style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Join your Zima Connect server once and your devices find each other automatically. No account or domain.",
+                            "Join your Leven Connect server once and your devices find each other automatically. No account or domain.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(20.dp))
@@ -462,25 +462,6 @@ fun SendPage(say: (String) -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-/** What was sent and received lately. */
-@Composable
-fun ActivityScreen() {
-    LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp)) {
-        if (AppModel.activities.isEmpty()) {
-            item { Text("Nothing yet. Things you send and receive show up here.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        items(AppModel.activities) { a ->
-            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                Row {
-                    Text(a.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Text(ago(a.ts), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (a.detail.isNotEmpty()) Text(a.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
         }
     }
 }

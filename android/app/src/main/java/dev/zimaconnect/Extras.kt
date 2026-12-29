@@ -346,7 +346,7 @@ fun ShelfScreen(say: (String) -> Unit) {
 
     if (household == null) {
         Column(Modifier.padding(24.dp)) {
-            Text("The shelf lives on your Zima Connect server. Join the server first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("The shelf lives on your Leven Connect server. Join the server first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
@@ -428,19 +428,11 @@ private fun sizeText(n: Long) = when {
     else -> "${maxOf(1, n / 1000)} kB"
 }
 
-/** Move a downloaded file into the public Downloads/Zima Connect folder. Returns where it ended up. */
+/** Move a downloaded file into the public Downloads/Leven Connect folder. Returns where it ended up. */
 fun saveToPublicDownloads(ctx: Context, file: File, name: String): String {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "the app's folder"
-    return runCatching {
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Zima Connect")
-        }
-        val uri: Uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("no uri")
-        ctx.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
-        file.delete()
-        "Downloads/Zima Connect"
-    }.getOrDefault("the app's folder")
+    val saved = publishDownload(ctx, file)
+    AppModel.log("file", "Took $name from the shelf", saved.folder, uri = saved.uri)
+    return saved.folder
 }
 
 private val PALETTE = listOf(8, 28, 46, 98, 150, 176, 200, 222, 252, 282, 312, 340)

@@ -73,6 +73,7 @@ const TTL_SECS: u64 = 48 * 60 * 60;
 
 pub struct Mailbox {
     dir: PathBuf,
+    notification_ttl: u64,
 }
 
 fn now() -> u64 {
@@ -97,7 +98,15 @@ impl Mailbox {
         std::fs::create_dir_all(&dir)?;
         crate::receiving::tidy(&dir);
         crate::receiving::drop_orphans(&dir, std::time::Duration::from_secs(TTL_SECS));
-        let m = Self { dir };
+        let minutes = std::env::var("ZC_NOTIFICATION_TTL_MINUTES")
+            .ok()
+            .map(|s| s.parse::<u32>())
+            .transpose()?
+            .unwrap_or(10);
+        let m = Self {
+            dir,
+            notification_ttl: u64::from(minutes) * 60,
+        };
         m.prune();
         Ok(m)
     }
@@ -126,11 +135,20 @@ impl Mailbox {
         out
     }
 
+    fn expired(&self, e: &Entry, t: u64) -> bool {
+        let ttl = if e.item.kind == Kind::Notify {
+            self.notification_ttl
+        } else {
+            TTL_SECS
+        };
+        t >= e.created.saturating_add(ttl)
+    }
+
     /// Remove expired entries.
     pub fn prune(&self) {
         let t = now();
         for e in self.all() {
-            if e.created + TTL_SECS < t {
+            if self.expired(&e, t) {
                 self.remove(&e.id);
             }
         }
@@ -145,6 +163,7 @@ impl Mailbox {
 
     /// (items waiting, bytes of files waiting) over all devices.
     pub fn stats(&self) -> (usize, u64) {
+        self.prune();
         let all = self.all();
         let bytes = all
             .iter()
@@ -155,14 +174,18 @@ impl Mailbox {
 
     pub fn for_device(&self, to: &str) -> Vec<Entry> {
         self.prune();
-        self.all().into_iter().filter(|e| e.to == to).collect()
+        self.all()
+            .into_iter()
+            .filter(|e| e.to == to && !self.expired(e, now()))
+            .collect()
     }
 
     pub fn get(&self, id: &str, to: &str) -> Option<Entry> {
         if !safe_id(id) {
             return None;
         }
-        safefile::load_item::<Entry>(&self.meta_path(id)).filter(|e| e.to == to)
+        safefile::load_item::<Entry>(&self.meta_path(id))
+            .filter(|e| e.to == to && !self.expired(e, now()))
     }
 
     /// Reserve a slot for a new item. For files the caller then writes `data_path(id)`.
@@ -200,6 +223,9 @@ impl Mailbox {
 
     /// Persist metadata (after file bytes, if any, are safely written).
     pub fn commit(&self, entry: &Entry) -> Result<()> {
+        if self.expired(entry, now()) {
+            return Ok(());
+        }
         safefile::write(&self.meta_path(&entry.id), &serde_json::to_vec(entry)?)
     }
 }
@@ -207,6 +233,32 @@ impl Mailbox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notification_deadline_is_enforced_on_read_and_cleanup() {
+        let dir = std::env::temp_dir().join(format!("ttl-{}", rand_id()));
+        let mut m = Mailbox::open(dir.clone()).unwrap();
+        m.notification_ttl = 600;
+        let item = Item {
+            kind: Kind::Notify,
+            meta: String::new(),
+            sig: iroh::SecretKey::generate().sign(b""),
+            size: 0,
+        };
+        let mut e = m.reserve("me", "you", "You", item).unwrap();
+        e.created -= 600;
+        assert!(!m.expired(&e, e.created + 599));
+        assert!(m.expired(&e, e.created + 600));
+        safefile::write(&m.meta_path(&e.id), &serde_json::to_vec(&e).unwrap()).unwrap();
+        assert!(m.get(&e.id, "me").is_none());
+        assert!(m.for_device("me").is_empty());
+        assert!(!m.meta_path(&e.id).exists());
+        m.notification_ttl = 1200;
+        assert!(!m.expired(&e, e.created + 600));
+        e.item.kind = Kind::File;
+        assert!(!m.expired(&e, e.created + 1200));
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn a_damaged_item_is_kept_aside_and_the_rest_still_works() {

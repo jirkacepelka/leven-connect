@@ -1,6 +1,6 @@
 [package]
 name = "zima-connect-net"
-description = "Serverless P2P transport for Zima Connect (iroh: LAN mDNS, hole punching, relay fallback)"
+description = "Serverless P2P transport for Leven Connect (iroh: LAN mDNS, hole punching, relay fallback)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -36,6 +36,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 socket2 = { version = "0.6", features = ["all"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 mime_guess = "2"
 
 # Quick Share (Google/Samsung): mDNS, UKEY2 key exchange (P-256), AES-256-CBC + HMAC messages, protobuf

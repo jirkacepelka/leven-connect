@@ -1,6 +1,6 @@
-//! Zima Connect household server.
+//! Leven Connect household server.
 //!
-//! * Speaks the Zima Connect P2P protocol (devices join, sync people and policy, offline queue).
+//! * Speaks the Leven Connect P2P protocol (devices join, sync people and policy, offline queue).
 //! * Serves the administration dashboard (password protected) for people, devices and policy.
 
 use std::collections::HashMap;
@@ -487,7 +487,7 @@ async fn main() -> anyhow::Result<()> {
     let node = Node::start(NodeConfig {
         download_dir: data_dir.join("files"),
         data_dir: data_dir.clone(),
-        device_name: env("ZC_SERVER_NAME", "Zima Connect Hub"),
+        device_name: env("ZC_SERVER_NAME", "Leven Connect Hub"),
         platform: "server".into(),
         internet: env("ZC_OFFLINE", "") != "1",
         hub: Some(household),

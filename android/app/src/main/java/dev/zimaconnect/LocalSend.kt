@@ -33,6 +33,8 @@ object LocalSendBridge {
         val files = ev.getJSONArray("files")
         val first = files.optJSONObject(0)?.optString("name") ?: "a file"
         val text = if (files.length() > 1) "$first and ${files.length() - 1} more" else first
+        Sharing.add(Request(-id.toLong(), "", ev.getString("from"), "file", "", text, null, id, sid))
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ Sharing.close(ctx, -id.toLong()) }, 60_000)
         fun action(accept: Boolean) = PendingIntent.getBroadcast(
             ctx, id * 2 + if (accept) 1 else 0,
             Intent(ctx, LocalSendReceiver::class.java).putExtra("session", sid).putExtra("accept", accept).putExtra("nid", id),
@@ -58,6 +60,7 @@ class LocalSendReceiver : BroadcastReceiver() {
         val sid = intent.getStringExtra("session") ?: return
         val accept = intent.getBooleanExtra("accept", false)
         runCatching { NotificationManagerCompat.from(context).cancel(intent.getIntExtra("nid", 0)) }
+        Sharing.close(context, -intent.getIntExtra("nid", 0).toLong())
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching { Api.call("ls_decide", Api.args("id" to sid, "accept" to accept)) }

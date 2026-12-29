@@ -29,6 +29,7 @@ impl Node {
         &self,
         req: &Request,
         recv: &mut R,
+        send: &mut SendStream,
         remote: &str,
     ) -> Result<Response> {
         let cap = match req {
@@ -53,6 +54,18 @@ impl Node {
         Ok(match req {
             Request::Ping => Response::Ok,
             Request::Clipboard { text } => {
+                if self.inner.interactive {
+                    return Ok(self
+                        .consent(
+                            &who.id,
+                            &who.name,
+                            Share::Text {
+                                value: text.clone(),
+                            },
+                        )
+                        .await
+                        .map_or_else(Response::from, |_| Response::Ok));
+                }
                 let _ = ev.send(Event::Clipboard {
                     from: who.id,
                     from_name: who.name,
@@ -76,6 +89,12 @@ impl Node {
             }
             Request::OpenUrl { url } => {
                 if url.starts_with("http://") || url.starts_with("https://") {
+                    if self.inner.interactive {
+                        return Ok(self
+                            .consent(&who.id, &who.name, Share::Link { value: url.clone() })
+                            .await
+                            .map_or_else(Response::from, |_| Response::Ok));
+                    }
                     let _ = ev.send(Event::OpenUrl {
                         from: who.id,
                         from_name: who.name,
@@ -197,12 +216,29 @@ impl Node {
                 });
                 Response::Ok
             }
-            Request::File { name, size } => {
+            Request::File {
+                name,
+                size,
+                ready,
+                preview,
+            } => {
                 let max = 20u64 * 1024 * 1024 * 1024;
                 if *size > max {
                     return Ok(Response::refuse(Code::Full, "file too large"));
                 }
-                match self.receive_file(name, *size, recv).await {
+                let name = receiving::clean(name);
+                let share = Share::File {
+                    name: name.clone(),
+                    size: *size,
+                    preview: preview.as_deref().and_then(shares::safe_preview),
+                };
+                if let Err(e) = self.consent(&who.id, &who.name, share).await {
+                    return Ok(e.into());
+                }
+                if *ready {
+                    write_introduced(send, &Response::Ok).await?;
+                }
+                match self.receive_file(&name, *size, recv).await {
                     Ok(path) => {
                         let _ = ev.send(Event::FileReceived {
                             from: who.id,
@@ -227,7 +263,19 @@ impl Node {
         recv: &mut R,
     ) -> Result<PathBuf> {
         let mut file = Receiving::begin(&self.inner.cfg.download_dir, name, size).await?;
-        file.fill(recv, size).await?;
+        let mut transfer = Transfer::new(self, name, size, false);
+        let mut buf = vec![0; 128 * 1024];
+        let mut done = 0;
+        while done < size {
+            let count = (size - done).min(buf.len() as u64) as usize;
+            tokio::select! {
+                _ = &mut transfer.1 => bail!("Transfer cancelled"),
+                result = recv.read_exact(&mut buf[..count]) => {result?;}
+            }
+            file.file.write_all(&buf[..count]).await?;
+            done += count as u64;
+            transfer.0.update(done);
+        }
         file.finish().await
     }
 }

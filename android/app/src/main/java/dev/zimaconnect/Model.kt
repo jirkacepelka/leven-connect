@@ -59,7 +59,7 @@ data class Household(
 fun defaultAllowed(from: String, to: String, cap: String) =
     from == to || cap == "files" || cap == "clipboard" || cap == "ring"
 
-data class Activity(val ts: Long, val kind: String, val title: String, val detail: String, val ok: Boolean = true)
+data class Activity(val ts: Long, val kind: String, val title: String, val detail: String, val ok: Boolean = true, val uri: android.net.Uri? = null, val value: String? = null)
 
 /** What a send did: handed over directly, or kept on the server for an offline device. */
 enum class Delivery { Delivered, Queued }
@@ -228,8 +228,8 @@ object AppModel {
         }
     }
 
-    fun log(kind: String, title: String, detail: String, ok: Boolean = true) {
-        activities = (listOf(Activity(System.currentTimeMillis(), kind, title, detail, ok)) + activities).take(50)
+    @Synchronized fun log(kind: String, title: String, detail: String, ok: Boolean = true, uri: android.net.Uri? = null, value: String? = null) {
+        activities = (listOf(Activity(System.currentTimeMillis(), kind, title, detail, ok, uri, value)) + activities).take(50)
     }
 
     /** Reload people and contacts, then check who is reachable (in parallel). */
@@ -268,7 +268,7 @@ object AppModel {
 
     suspend fun sendUrl(peer: Contact, url: String) {
         Api.call("send_url", Api.args("id" to peer.id, "text" to url))
-        log("link", "Link sent", "to ${peer.name}")
+        log("link", "Link sent", "to ${peer.name}", value = url)
     }
 
     suspend fun sendRemote(peer: Contact, input: JSONObject) {
@@ -287,7 +287,6 @@ object AppModel {
 
     suspend fun shelfGet(item: ShelfItem): String {
         val path = Api.call("shelf_get", Api.args("id" to item.id)) as String
-        log("file", "Took ${item.name} from the shelf", "")
         return path
     }
 
@@ -317,6 +316,7 @@ object AppModel {
             "clipboard",
             if (delivery == Delivery.Queued) "Clipboard queued" else "Clipboard sent",
             if (delivery == Delivery.Queued) "${peer.name} is offline, the server will deliver it" else "${text.length} characters to ${peer.name}",
+            value = text,
         )
         return delivery
     }
@@ -336,7 +336,7 @@ object AppModel {
 
     suspend fun sendNearby(peer: Nearby, file: File, label: String) {
         Api.call("ls_send", Api.args("id" to peer.fingerprint, "path" to file.absolutePath))
-        log("file", "Sent $label", "to ${peer.alias} with LocalSend")
+        log("file", "Sent $label", "to ${peer.alias} with LocalSend", uri = Sources.get(file))
     }
 
     suspend fun sendFile(peer: Contact, file: File, label: String): Delivery {
@@ -346,6 +346,7 @@ object AppModel {
             "file",
             if (delivery == Delivery.Queued) "Queued $label" else "Sent $label",
             if (delivery == Delivery.Queued) "${peer.name} is offline, the server will deliver it" else "to ${peer.name}",
+            uri = Sources.get(file),
         )
         return delivery
     }
