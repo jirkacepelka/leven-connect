@@ -74,6 +74,18 @@ suspend fun sendContent(c: Contact, text: String): Boolean {
     return AppModel.sendClipboard(c, text) == Delivery.Queued
 }
 
+internal fun openActivity(ctx: Context, a: Activity, say: (String) -> Unit) {
+    runCatching {
+        if (a.value != null) {
+            TextOffers.copy(ctx, a.value)
+            say("Copied")
+        } else if (a.uri != null) {
+            ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(a.uri, ctx.contentResolver.getType(a.uri) ?: "*/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }
+    }.onFailure { say("This item is unavailable or no app can open it") }
+}
+
 @Composable
 fun ActivityScreen(say: (String) -> Unit) {
     val ctx = LocalContext.current
@@ -83,17 +95,6 @@ fun ActivityScreen(say: (String) -> Unit) {
     var resend by remember { mutableStateOf<Activity?>(null) }
     val rows = AppModel.activities.filter {
         (kind == "All" || it.kind == kind) && (it.title + " " + it.detail + " " + it.value.orEmpty()).contains(query, true)
-    }
-    fun open(a: Activity) {
-        runCatching {
-            if (a.value != null) {
-                TextOffers.copy(ctx, a.value)
-                say("Copied")
-            } else if (a.uri != null) {
-                ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(a.uri, ctx.contentResolver.getType(a.uri) ?: "*/*")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-            }
-        }.onFailure { say("This item is unavailable or no app can open it") }
     }
     Column(Modifier.padding(horizontal = 16.dp)) {
         OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search history") }, modifier = Modifier.fillMaxWidth())
@@ -107,7 +108,7 @@ fun ActivityScreen(say: (String) -> Unit) {
             if (rows.isEmpty()) item { Text("No matching activity") }
             items(rows) { a ->
                 val active = a.uri != null || a.value != null
-                Column(Modifier.fillMaxWidth().clickable(enabled = active) { open(a) }.padding(vertical = 12.dp)) {
+                Column(Modifier.fillMaxWidth().clickable(enabled = active) { openActivity(ctx, a, say) }.padding(vertical = 12.dp)) {
                     Row {
                         Text(a.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                         Text(ago(a.ts), style = MaterialTheme.typography.bodySmall)

@@ -21,6 +21,7 @@ android {
     }
 
     // The Rust library is built by cargo-ndk into src/main/jniLibs (see the release workflow).
+    sourceSets["main"].assets.srcDir("../../product")
     sourceSets["main"].jniLibs.srcDir("src/main/jniLibs")
 
     signingConfigs {

@@ -84,7 +84,7 @@ What travels between devices is described in [docs/protocol.md](docs/protocol.md
 
 ## Installing
 
-Apps are in [Releases](https://github.com/jirkacepelka/zima-connect/releases).
+Apps are in [Releases](https://github.com/jirkacepelka/leven-connect/releases).
 
 ### Server
 

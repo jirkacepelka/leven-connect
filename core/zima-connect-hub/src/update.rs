@@ -18,7 +18,7 @@ pub const VERSION: &str = match option_env!("ZC_VERSION") {
 };
 
 pub const EXIT_FOR_UPDATE: i32 = 42;
-const LATEST: &str = "https://api.github.com/repos/jirkacepelka/zima-connect/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/jirkacepelka/leven-connect/releases/latest";
 
 #[derive(Deserialize)]
 struct Asset {
@@ -114,7 +114,7 @@ pub async fn install(data_dir: &Path, info: &Info) -> anyhow::Result<()> {
     }
     if !info
         .url
-        .starts_with("https://github.com/jirkacepelka/zima-connect/")
+        .starts_with("https://github.com/jirkacepelka/leven-connect/")
     {
         anyhow::bail!("unexpected download address");
     }

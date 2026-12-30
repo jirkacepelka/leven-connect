@@ -215,13 +215,22 @@ fun App(shared: List<Uri>, sharedText: String?, clearShared: () -> Unit) {
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
             TopAppBar(
-                title = { Text("Leven Connect", style = MaterialTheme.typography.titleLarge) },
+                title = { Text(when (screen) {
+                    Screen.Settings -> "Settings"
+                    Screen.Household -> "People"
+                    Screen.Activity -> "Activity"
+                    Screen.Send -> "Send"
+                    else -> "Leven Connect"
+                }, style = MaterialTheme.typography.titleLarge) },
+                navigationIcon = {
+                    if (screen !is Screen.Home && screen !is Screen.Send && screen !is Screen.Activity) {
+                        IconButton(onClick = { screen = Screen.Home }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 actions = {
-                    IconButton(onClick = { screen = Screen.Activity }) {
-                        Icon(Icons.Outlined.History, contentDescription = "Activity", tint = if (screen is Screen.Activity) Accent else LocalContentColor.current)
-                    }
-                    if (AppModel.household != null) {
+
+                    if (AppModel.household != null && screen !is Screen.Household) {
                         IconButton(onClick = { screen = Screen.Household }) {
                             Icon(Icons.Outlined.Groups, contentDescription = "People", tint = if (screen is Screen.Household) Accent else LocalContentColor.current)
                         }
@@ -234,10 +243,10 @@ fun App(shared: List<Uri>, sharedText: String?, clearShared: () -> Unit) {
         },
         bottomBar = {
             BottomSwitch(
-                sendSelected = screen is Screen.Send,
+                screen = screen,
+                onHistory = { screen = Screen.Activity },
                 onHome = { screen = Screen.Home },
                 onSend = { screen = Screen.Send },
-                onAdd = { addOpen = true },
             )
         },
     ) { pad ->
@@ -260,6 +269,7 @@ fun App(shared: List<Uri>, sharedText: String?, clearShared: () -> Unit) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (val s = screen) {
                 Screen.Home -> HomePage(
+                    onHistory = { screen = Screen.Activity },
                     onOpen = { screen = Screen.Device(it) },
                     onAdd = { addOpen = true },
                     onHousehold = { screen = Screen.Household },
@@ -293,37 +303,18 @@ fun App(shared: List<Uri>, sharedText: String?, clearShared: () -> Unit) {
     }
 }
 
-/** Home | Send, and the way to add a device. Shown on every screen. */
 @Composable
-private fun BottomSwitch(sendSelected: Boolean, onHome: () -> Unit, onSend: () -> Unit, onAdd: () -> Unit) {
-    @Composable
-    fun Seg(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, click: () -> Unit) {
-        Row(
-            Modifier.clip(MaterialTheme.shapes.medium)
-                .background(if (on) MaterialTheme.colorScheme.surface else Color.Transparent)
-                .clickable(onClick = click)
-                .padding(horizontal = 18.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, null, Modifier.size(18.dp), tint = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(8.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(Modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp)) {
-            Seg("Home", Icons.Outlined.Home, !sendSelected, onHome)
-            Seg("Send", Icons.AutoMirrored.Outlined.Send, sendSelected, onSend)
-        }
-        Spacer(Modifier.weight(1f))
-        Button(onClick = onAdd, shape = MaterialTheme.shapes.medium) {
-            Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Add device")
-        }
+private fun BottomSwitch(screen: Screen, onHome: () -> Unit, onSend: () -> Unit, onHistory: () -> Unit) {
+    androidx.compose.material3.NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+        androidx.compose.material3.NavigationBarItem(
+            selected = screen is Screen.Home || screen is Screen.Device,
+            onClick = onHome, icon = { Icon(Icons.Outlined.Home, null) }, label = { Text("Home") })
+        androidx.compose.material3.NavigationBarItem(
+            selected = screen is Screen.Send, onClick = onSend,
+            icon = { Icon(Icons.AutoMirrored.Outlined.Send, null) }, label = { Text("Send") })
+        androidx.compose.material3.NavigationBarItem(
+            selected = screen is Screen.Activity, onClick = onHistory,
+            icon = { Icon(Icons.Outlined.History, null) }, label = { Text("Activity") })
     }
 }
 
@@ -637,15 +628,24 @@ private fun scanner(onResult: (String) -> Unit): () -> Unit {
 private fun AddDeviceDialog(onDismiss: () -> Unit, say: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableStateOf(if (AppModel.household != null) 1 else 0) }
+    var tab by remember { mutableStateOf(-1) }
     var serverCode by remember { mutableStateOf("") }
     var yourName by remember { mutableStateOf("") }
     var enterCode by remember { mutableStateOf("") }
     var myCode by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
 
-    val scanServer = scanner { serverCode = it }
-    val scanPair = scanner { enterCode = it }
+    fun scanned(code: String) {
+        if (code.trim().startsWith("zch1-")) {
+            serverCode = code.trim()
+            tab = 0
+        } else {
+            enterCode = code.trim()
+            tab = 2
+        }
+    }
+    val scanServer = scanner(::scanned)
+    val scanPair = scanner(::scanned)
 
     LaunchedEffect(tab) {
         if (tab == 1 && myCode.isEmpty()) {
@@ -687,23 +687,27 @@ private fun AddDeviceDialog(onDismiss: () -> Unit, say: (String) -> Unit) {
                         }
                     }
                 }) { Text(if (working) "Connecting…" else "Pair") }
-                else -> Button(onClick = {
+                1 -> Button(onClick = {
                     copyText(ctx, myCode)
                     say("Code copied")
                 }, enabled = myCode.isNotEmpty()) { Text("Copy code") }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        title = { Text("Add device") },
+        dismissButton = {
+            TextButton(enabled = !working, onClick = { if (tab == -1) onDismiss() else tab = -1 }) {
+                Text(if (tab == -1) "Close" else "Back")
+            }
+        },
+        title = { Text(when (tab) {
+            0 -> "Join server"
+            1 -> "Show my code"
+            2 -> "Scan or enter code"
+            else -> "Add device"
+        }) },
         text = {
-            Column {
-                TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
-                    listOf("Join server", "Show code", "Enter code").forEachIndexed { i, t ->
-                        Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, fontSize = 13.sp) })
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 when (tab) {
+                    -1 -> ConnectionOptions(show = { tab = 1 }, enter = { tab = 2 }, join = { tab = 0 })
                     0 -> Column {
                         Text(
                             "Open your Leven Connect server’s page (or ask the household owner for an invitation) and scan or paste the code.",
@@ -729,7 +733,7 @@ private fun AddDeviceDialog(onDismiss: () -> Unit, say: (String) -> Unit) {
                     }
                     1 -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            "Direct pairing without a server: on the other device choose Enter code and scan or paste this. Works once, 15 minutes.",
+                            "On your other device choose Add device, then Scan or enter code. This code works once for 15 minutes.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -743,7 +747,7 @@ private fun AddDeviceDialog(onDismiss: () -> Unit, say: (String) -> Unit) {
                     }
                     else -> Column {
                         Text(
-                            "Direct pairing without a server: scan or paste the code shown on the other device.",
+                            "On your other device choose Add device, then Show my code.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

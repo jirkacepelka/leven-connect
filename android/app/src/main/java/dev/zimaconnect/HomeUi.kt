@@ -4,12 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,7 +52,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -65,7 +62,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private fun tintBg(h: Float, dark: Boolean) = if (dark) Color.hsl(h, .22f, .12f) else Color.hsl(h, .4f, .95f)
 
 private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "avif")
 
@@ -141,7 +137,7 @@ private fun SectionTitle(text: String, action: (@Composable () -> Unit)? = null)
 
 /** The home page: your shelf, your devices and what happened lately. */
 @Composable
-fun HomePage(onOpen: (String) -> Unit, onAdd: () -> Unit, onHousehold: () -> Unit, say: (String) -> Unit) {
+fun HomePage(onHistory: () -> Unit, onOpen: (String) -> Unit, onAdd: () -> Unit, onHousehold: () -> Unit, say: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val contacts = AppModel.contacts
@@ -149,7 +145,7 @@ fun HomePage(onOpen: (String) -> Unit, onAdd: () -> Unit, onHousehold: () -> Uni
     var filter by remember { mutableStateOf("all") }
     var preview by remember { mutableStateOf<ShelfItem?>(null) }
     var uploading by remember { mutableStateOf(false) }
-    val dark = appearance == "Dark" || (appearance == "System" && isSystemInDarkTheme())
+    val recent = AppModel.activities.take(3)
 
     LaunchedEffect(household != null) {
         while (household != null) {
@@ -198,25 +194,86 @@ fun HomePage(onOpen: (String) -> Unit, onAdd: () -> Unit, onHousehold: () -> Uni
 
     LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 110.dp)) {
         item {
-            Text(
-                if (contacts.isEmpty()) "No other devices yet" else "$online of ${contacts.size} ${if (contacts.size == 1) "device" else "devices"} online",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (contacts.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Devices", style = MaterialTheme.typography.headlineSmall)
+                        Text("$online of ${contacts.size} online", style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = onAdd) {
+                        Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                        Text("Add device")
+                    }
+                }
+            }
+            if (contacts.size > 3) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                    val chips = buildList { add("all" to "All"); add("mine" to "Mine"); people.forEach { add(it to it) }; add("online" to "Online") }
+                    items(chips) { (k, label) ->
+                        FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(label) })
+                    }
+                }
+            }
         }
-
+        if (contacts.isEmpty()) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Smartphone, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    if (household == null) {
+                        Text("Connect your devices", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Scan a code from your computer or another phone. You can also join a server with an invitation.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        Button(onClick = onAdd) { Text("Add device") }
+                    } else {
+                        Text("You are in ${household.name}", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(6.dp))
+                        Text("No other devices yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(20.dp))
+                        Button(onClick = onHousehold) { Text("Open household") }
+                    }
+                }
+            }
+        } else {
+            items(shown.sortedByDescending { it.online }, key = { it.id }) { c ->
+                DeviceCard(c, Modifier.fillMaxWidth().padding(bottom = 8.dp)) { onOpen(c.id) }
+            }
+            if (shown.isEmpty()) item {
+                TextButton(onClick = { filter = "all" }) { Text("No matches · Show all devices") }
+            }
+        }
+        if (recent.isNotEmpty()) {
+            item { SectionTitle("Recent activity") { TextButton(onClick = onHistory) { Text("View all") } } }
+            items(recent) { entry ->
+                Row(Modifier.fillMaxWidth().clickable {
+                    if (entry.value != null || entry.uri != null) openActivity(ctx, entry, say) else onHistory()
+                }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(entry.detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(ago(entry.ts), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
         // ── shelf
-        item {
+        if (household != null) item {
             SectionTitle("Your shelf") {
-                TextButton(onClick = { pick() }, enabled = household != null && !uploading) {
+                TextButton(onClick = { pick() }, enabled = !uploading) {
                     Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(if (uploading) "Uploading…" else "Add files")
                 }
             }
-            if (household == null) {
-                Text("The shelf lives on your Leven Connect server. Join the server first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (AppModel.shelf.isEmpty()) {
+            if (AppModel.shelf.isEmpty()) {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)).clickable { pick() }.padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -238,52 +295,6 @@ fun HomePage(onOpen: (String) -> Unit, onAdd: () -> Unit, onHousehold: () -> Uni
                             Text(sizeLabel(i.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                }
-            }
-        }
-
-        // ── devices
-        item {
-            SectionTitle("Devices")
-            if (contacts.size > 1) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
-                    val chips = buildList { add("all" to "All"); add("mine" to "Mine"); people.forEach { add(it to it) }; add("online" to "Online") }
-                    items(chips) { (k, label) ->
-                        FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(label) })
-                    }
-                }
-            }
-        }
-        if (contacts.isEmpty()) {
-            item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Smartphone, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    if (household == null) {
-                        Text("Connect your devices", style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Join your Leven Connect server once and your devices find each other automatically. No account or domain.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(20.dp))
-                        Button(onClick = onAdd) { Text("Add device") }
-                    } else {
-                        Text("You are in ${household.name}", style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(6.dp))
-                        Text("No other devices yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(20.dp))
-                        Button(onClick = onHousehold) { Text("Open household") }
-                    }
-                }
-            }
-        } else {
-            items(shown.chunked(2), key = { row -> row.joinToString { it.id } }) { row ->
-                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { c -> DeviceCard(c, dark, Modifier.weight(1f)) { onOpen(c.id) } }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -332,41 +343,21 @@ fun HomePage(onOpen: (String) -> Unit, onAdd: () -> Unit, onHousehold: () -> Uni
 }
 
 @Composable
-private fun DeviceCard(c: Contact, dark: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val hue = hueOf(c)
-    Column(
-        modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.fillMaxWidth().height(128.dp), contentAlignment = Alignment.Center) {
-            DeviceArt(kindOf(c.platform, c.name), hue, c.online, c.battery, Modifier.size(112.dp).then(if (c.online) Modifier else Modifier.alpha(0.5f)))
+private fun DeviceCard(c: Contact, modifier: Modifier, onClick: () -> Unit) {
+    Row(modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surface)
+        .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        DeviceArt(kindOf(c.platform, c.name), hueOf(c), c.online, c.battery, Modifier.size(64.dp).alpha(if (c.online) 1f else .5f))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(c.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(platformLabel(c.platform) + " · " + (if (c.mine) "You" else c.userName ?: "Direct"),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.height(6.dp))
-        Text(c.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(14.dp).clip(CircleShape).background(Color.hsl(hue, .6f, if (dark) .35f else .62f)))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                (if (c.mine) "You" else c.userName ?: "Paired directly"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(7.dp).clip(CircleShape).background(if (c.online) Ok else MaterialTheme.colorScheme.outlineVariant))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                if (c.online) "Connected${c.rttMs?.let { ", $it ms" } ?: ""}" else "Offline",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-            )
-            c.battery?.let { Text("${it.first} %${if (it.second) " ⚡" else ""}", style = MaterialTheme.typography.bodySmall) }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(if (c.online) "Online" else "Offline", style = MaterialTheme.typography.labelMedium,
+                color = if (c.online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            if (c.online) c.battery?.let { Text(it.first.toString() + "%" + if (it.second) " · Charging" else "", style = MaterialTheme.typography.bodySmall) }
         }
     }
 }
