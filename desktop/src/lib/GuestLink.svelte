@@ -82,7 +82,7 @@
 
 <style>
   p { line-height:1.55; margin:10px 0 }
-  .code { text-align:center }
+  .code { display:grid; justify-items:center; text-align:center }
   strong { display:block; font-size:20px; font-variant-numeric:tabular-nums; color:var(--hue); margin:12px auto }
   .note { font-size:13px; color:var(--muted) }
   .buttons { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:20px; flex-wrap:wrap }

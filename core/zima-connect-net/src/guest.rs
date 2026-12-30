@@ -10,7 +10,7 @@ use std::{
     convert::Infallible,
     net::{Ipv4Addr, SocketAddr, UdpSocket},
     sync::Arc,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use tokio::{
     io::AsyncWriteExt,
@@ -26,9 +26,37 @@ pub struct GuestLink {
     pub seconds: u64,
 }
 
+// Some monotonic clocks pause in suspend. Never extend the link on sleep or clock rollback.
+#[derive(Clone, Copy)]
+struct Deadline {
+    monotonic: Instant,
+    wall: SystemTime,
+}
+
+impl Deadline {
+    fn remaining(self) -> Duration {
+        self.monotonic
+            .saturating_duration_since(Instant::now())
+            .min(
+                self.wall
+                    .duration_since(SystemTime::now())
+                    .unwrap_or_default(),
+            )
+    }
+    async fn wait(self) {
+        loop {
+            let left = self.remaining();
+            if left.is_zero() {
+                return;
+            }
+            tokio::time::sleep(left.min(Duration::from_secs(1))).await;
+        }
+    }
+}
+
 pub(super) struct Session {
     url: String,
-    until: Instant,
+    until: Deadline,
     task: JoinHandle<()>,
 }
 
@@ -36,7 +64,7 @@ impl Node {
     pub async fn guest_status(&self) -> Option<GuestLink> {
         let mut slot = self.inner.guest.lock().await;
         let s = slot.as_ref()?;
-        let left = s.until.saturating_duration_since(Instant::now());
+        let left = s.until.remaining();
         if left.is_zero() || s.task.is_finished() {
             if let Some(old) = slot.take() {
                 old.task.abort();
@@ -86,9 +114,13 @@ impl Node {
         let addr = listener.local_addr()?;
         let key = B64.encode(rand::random::<[u8; 32]>());
         let url = format!("http://{addr}/#{key}");
-        let until = Instant::now() + duration;
+        let until = Deadline {
+            monotonic: Instant::now() + duration,
+            wall: SystemTime::now() + duration,
+        };
         let server = Arc::new(DropBox {
             node: self.clone(),
+            until,
             host: addr.to_string(),
             auth: format!("Bearer {key}"),
             offers: Semaphore::new(3),
@@ -99,10 +131,12 @@ impl Node {
         }
         let task = tokio::spawn(async move {
             let mut active = JoinSet::new();
+            let expiration = until.wait();
+            tokio::pin!(expiration);
             loop {
                 tokio::select! {
                     biased;
-                    _ = tokio::time::sleep_until(until) => break,
+                    _ = &mut expiration => break,
                     Some(_) = active.join_next(), if !active.is_empty() => (),
                     result = listener.accept(), if active.len() < 12 => {
                         let Ok((socket,peer)) = result else { break };
@@ -136,6 +170,7 @@ impl Node {
 
 struct DropBox {
     node: Node,
+    until: Deadline,
     host: String,
     auth: String,
     offers: Semaphore,
@@ -154,6 +189,9 @@ fn reply(status: u16, text: &'static str) -> Reply {
 
 impl DropBox {
     async fn respond(&self, req: Request<Incoming>, peer: SocketAddr) -> Reply {
+        if self.until.remaining().is_zero() {
+            return reply(410, "Link expired.");
+        }
         let field = |key: &str| {
             req.headers()
                 .get(key)
@@ -247,6 +285,7 @@ impl DropBox {
             }
             ensure!(left == 0, "Incomplete upload");
             part.file.flush().await?;
+            ensure!(!self.until.remaining().is_zero(), "Link expired");
             part.finish().await
         };
         let Ok(Ok(path)) = tokio::time::timeout(Duration::from_secs(180), save).await else {

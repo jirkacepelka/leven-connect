@@ -126,3 +126,20 @@ async fn expiry_cancels_pending_offer() {
     let _ = sending.await;
     std::fs::remove_dir_all(&node.inner.cfg.data_dir).unwrap();
 }
+
+#[test]
+fn sleep_and_clock_changes_cannot_extend_access() {
+    let extra = Duration::from_secs(60);
+    assert!(Deadline {
+        monotonic: Instant::now() + extra,
+        wall: SystemTime::now()
+    }
+    .remaining()
+    .is_zero());
+    assert!(Deadline {
+        monotonic: Instant::now(),
+        wall: SystemTime::now() + extra
+    }
+    .remaining()
+    .is_zero());
+}
