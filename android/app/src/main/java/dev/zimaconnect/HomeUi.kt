@@ -216,6 +216,7 @@ fun HomePage(onHistory: () -> Unit, onOpen: (String) -> Unit, onAdd: () -> Unit,
                 }
             }
         }
+        item { GuestLinkButton() }
         if (contacts.isEmpty()) {
             item {
                 Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {

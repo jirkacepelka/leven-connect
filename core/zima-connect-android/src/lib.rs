@@ -209,6 +209,12 @@ async fn dispatch(method: &str, args_json: &str) -> anyhow::Result<Value> {
                 _ => Value::Null,
             }
         }
+        "guest_start" => json!(n.start_guest(a.seconds).await?),
+        "guest_status" => json!(n.guest_status().await),
+        "guest_stop" => {
+            n.stop_guest().await;
+            Value::Null
+        }
         "contacts" => serde_json::to_value(n.contacts())?,
         "household" => match (n.household_info(), n.household_snapshot()) {
             (Some(info), Some(snapshot)) => json!({ "info": info, "snapshot": snapshot }),

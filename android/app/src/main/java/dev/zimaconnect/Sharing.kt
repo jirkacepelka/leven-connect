@@ -64,7 +64,7 @@ object Sharing {
             data.getString("type"), data.optString("value"),
             data.optString("name") + " · " + volume(data.optLong("size")),
             if (data.isNull("preview")) null else data.getString("preview"), notice)
-        val automatic = when (r.type) {
+        val automatic = !r.peer.startsWith("guest-") && when (r.type) {
             "file" -> prefs(ctx).getBoolean("trusted_files_" + r.peer, false)
             "text" -> TextOffers.automatic(ctx) && AppModel.contacts.any { it.id == r.peer && it.mine }
             else -> false
@@ -126,7 +126,7 @@ fun ShareHost(say: (String) -> Unit) {
                     if (image != null) Image(image, "Image preview", Modifier.fillMaxWidth().height(150.dp))
                 }
                 Text(if (r.type == "file") r.detail else r.value.take(2000) + if (r.value.length > 2000) "…" else "")
-                Text(if (r.local == null) "Local Connect" else "LocalSend · Nearby device", style = MaterialTheme.typography.bodySmall)
+                Text(if (r.peer.startsWith("guest-")) "Guest link" else if (r.local == null) "Local Connect" else "LocalSend · Nearby device", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = { Button(enabled = !busy, onClick = { answer(true) }) { Text(if (r.type == "file") "Accept" else "Copy") } },
