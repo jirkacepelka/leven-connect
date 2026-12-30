@@ -136,9 +136,9 @@
     inset: 0;
     container-type: size;
     overflow: hidden;
-    background: linear-gradient(150deg, hsl(var(--h) 85% 70%) 0%, hsl(calc(var(--h) + 30) 75% 58%) 55%, hsl(calc(var(--h) + 64) 70% 42%) 100%);
+    background: linear-gradient(150deg, #9cf5c4, #19764a 55%, #0d4a37);
     color: #fff;
-    font-family: 'Geist', system-ui, sans-serif;
+    font-family: var(--font);
   }
   .ui.dark {
     background: linear-gradient(150deg, #26272c, #141417);

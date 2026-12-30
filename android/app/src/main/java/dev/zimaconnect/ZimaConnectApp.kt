@@ -16,7 +16,7 @@ class ZimaConnectApp : Application() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CH_SERVICE, "Connection", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "Keeps Zima Connect reachable in the background"
+                description = "Keeps Leven Connect reachable in the background"
                 setShowBadge(false)
             },
         )

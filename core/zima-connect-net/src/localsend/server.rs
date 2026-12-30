@@ -101,6 +101,7 @@ struct FileState {
 enum Stage {
     Asking {
         question: Pending,
+        preview: Option<String>,
         answer: Option<oneshot::Sender<bool>>,
     },
     Receiving {
@@ -117,6 +118,17 @@ pub(super) struct Session {
 }
 
 impl Session {
+    pub fn preview(&self, id: &str) -> Option<String> {
+        match &self.stage {
+            Stage::Asking {
+                preview,
+                answer: Some(_),
+                ..
+            } if self.id == id => preview.clone(),
+            _ => None,
+        }
+    }
+
     pub fn question(&self) -> Option<Pending> {
         match &self.stage {
             Stage::Asking { question, .. } => Some(question.clone()),
@@ -387,6 +399,7 @@ impl LocalSend {
                 from: from.clone(),
                 stage: Stage::Asking {
                     question,
+                    preview: text.clone(),
                     answer: Some(sender),
                 },
                 touched: Instant::now(),

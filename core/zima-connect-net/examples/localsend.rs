@@ -1,4 +1,4 @@
-//! LocalSend on its own, without pairing or any other part of Zima Connect.
+//! LocalSend on its own, without pairing or any other part of Leven Connect.
 //!
 //! ```text
 //! cargo run -p zima-connect-net --example localsend -- receive ./received
@@ -25,7 +25,7 @@ async fn main() -> Result<()> {
         // Holds the identity: two programs with the same one do not see each other.
         data_dir: std::env::temp_dir().join(format!("zc-example-localsend-{}", args[0])),
         receive_dir,
-        alias: "Zima Connect example".into(),
+        alias: "Leven Connect example".into(),
         model: std::env::consts::OS.into(),
         device_type: "headless".into(),
         port,

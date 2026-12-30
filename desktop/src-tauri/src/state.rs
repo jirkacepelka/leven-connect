@@ -24,6 +24,9 @@ pub struct Activity {
     pub ok: bool,
     /// Local path (received files) so the UI can reveal it.
     pub path: Option<String>,
+    pub can_copy: bool,
+    #[serde(skip)]
+    pub value: Option<String>,
 }
 
 pub struct AppState {
@@ -61,7 +64,10 @@ impl AppState {
 
     /// Seconds until this computer hides again.
     pub fn nearby_left(&self) -> Option<u64> {
-        self.localsend.visible_for().max(self.quickshare.visible_for()).map(|d| d.as_secs())
+        self.localsend
+            .visible_for()
+            .max(self.quickshare.visible_for())
+            .map(|d| d.as_secs())
     }
 
     pub fn new(node: Node, localsend: LocalSend, quickshare: QuickShare, data_dir: PathBuf, settings: Settings) -> Self {
@@ -83,12 +89,36 @@ impl AppState {
     }
 
     pub fn log(&self, kind: &str, title: impl Into<String>, detail: impl Into<String>, ok: bool, path: Option<String>) {
+        self.record(kind, title.into(), detail.into(), ok, path, None);
+    }
+
+    pub fn log_text(&self, kind: &str, title: &str, detail: String, value: String) {
+        self.record(kind, title.into(), detail, true, None, Some(value));
+    }
+
+    fn record(&self, kind: &str, title: String, detail: String, ok: bool, path: Option<String>, value: Option<String>) {
         let mut idg = self.next_id.lock().unwrap();
         let id = *idg;
         *idg += 1;
-        let ts = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
         let mut a = self.activities.lock().unwrap();
-        a.insert(0, Activity { id, ts, kind: kind.into(), title: title.into(), detail: detail.into(), ok, path });
+        a.insert(
+            0,
+            Activity {
+                id,
+                ts,
+                kind: kind.into(),
+                title,
+                detail,
+                ok,
+                path,
+                can_copy: value.is_some(),
+                value,
+            },
+        );
         a.truncate(100);
     }
 }

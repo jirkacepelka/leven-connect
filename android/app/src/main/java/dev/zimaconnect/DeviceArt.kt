@@ -43,7 +43,7 @@ private val Alu1 = Color(0xFFECEEF2)
 private val Alu2 = Color(0xFFB9BCC6)
 
 private fun wall(h: Float) = Brush.linearGradient(
-    listOf(Color.hsl(h, .85f, .72f), Color.hsl((h + 28) % 360, .75f, .6f), Color.hsl((h + 62) % 360, .7f, .46f)),
+    listOf(Color(0xFF9CF5C4), Color(0xFF19764A), Color(0xFF0D4A37)),
     start = Offset(0f, 0f), end = Offset(120f, 120f),
 )
 

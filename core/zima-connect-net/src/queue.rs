@@ -209,6 +209,13 @@ impl Node {
         meta.is_ok_and(|m| self.inner.delivered.lock().unwrap().has(&m))
     }
 
+    async fn queued_consent(&self, id: &str, name: &str, share: Share) -> Result<()> {
+        match self.consent(id, name, share).await {
+            Err(e) if e.code == Code::NotAllowed => Err(unusable(e)),
+            other => Ok(other?),
+        }
+    }
+
     /// Verify, authorise and decrypt one queued item, then emit it as a normal event.
     async fn open_entry<R: tokio::io::AsyncRead + Unpin>(
         &self,
@@ -239,12 +246,17 @@ impl Node {
         let ev = &self.inner.events;
         match payload {
             Payload::Clipboard { text } if entry.item.kind == Kind::Clipboard => {
-                ev.send(Event::Clipboard {
-                    from: who.id,
-                    from_name: who.name,
-                    text,
-                })
-                .map_err(|_| anyhow!("the app is not listening yet"))?;
+                if self.inner.interactive {
+                    self.queued_consent(&who.id, &who.name, Share::Text { value: text })
+                        .await?;
+                } else {
+                    ev.send(Event::Clipboard {
+                        from: who.id,
+                        from_name: who.name,
+                        text,
+                    })
+                    .map_err(|_| anyhow!("the app is not listening yet"))?;
+                }
             }
             Payload::Notify { app, title, body } if entry.item.kind == Kind::Notify => {
                 ev.send(Event::Notification {
@@ -268,12 +280,27 @@ impl Node {
                 }
                 let mut opener = seal::Opener::new(self.inner.endpoint.secret_key(), &header)
                     .map_err(unusable)?;
+                let name = receiving::clean(&name);
+                self.queued_consent(
+                    &who.id,
+                    &who.name,
+                    Share::File {
+                        name: name.clone(),
+                        size,
+                        preview: None,
+                    },
+                )
+                .await?;
+                let mut transfer = Transfer::new(self, &name, size, false);
                 let mut f = Receiving::begin(&self.inner.cfg.download_dir, &name, size).await?;
                 let mut consumed = seal::HEADER as u64;
                 let mut written = 0u64;
                 loop {
                     let mut len = [0u8; 4];
-                    recv.read_exact(&mut len).await?;
+                    tokio::select! {
+                        _ = &mut transfer.1 => return Err(unusable("Transfer cancelled")),
+                        result = recv.read_exact(&mut len) => {result?;}
+                    }
                     let len = u32::from_be_bytes(len) as usize;
                     if len > seal::Opener::MAX_CT {
                         return Err(unusable("corrupted item"));
@@ -288,6 +315,7 @@ impl Node {
                     let pt = opener.open(&ct, last).map_err(unusable)?;
                     written += pt.len() as u64;
                     f.file.write_all(&pt).await?;
+                    transfer.0.update(written);
                     if last {
                         break;
                     }

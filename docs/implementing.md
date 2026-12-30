@@ -1,6 +1,6 @@
-# Building on Zima Connect
+# Building on Leven Connect
 
-For people who package Zima Connect for a distribution, write an app for another system, or want
+For people who package Leven Connect for a distribution, write an app for another system, or want
 one part of it (LocalSend, Quick Share, transfers between devices) inside their own program.
 
 Everything that does not touch the screen or the system is in one Rust library,
@@ -11,7 +11,7 @@ can do well: windows, notifications, the clipboard, input, permissions.
 
 | You want | Use |
 |---|---|
-| Zima Connect in a distribution | the desktop app, see [Packaging](#packaging-for-linux) |
+| Leven Connect in a distribution | the desktop app, see [Packaging](#packaging-for-linux) |
 | a native app (GTK, Qt, SwiftUI, WinUI, …) | the library, see [Your own app](#your-own-app) |
 | the same from Kotlin, Swift, C#, Python … | the library behind two functions, see [Other languages](#other-languages) |
 | only LocalSend or Quick Share | [these modules alone](#localsend-and-quick-share) |
@@ -178,7 +178,7 @@ The server is one program without other files: `cargo build --release -p zima-co
 |---|---|---|
 | `ZC_DATA_DIR` | `./data` | keys, household, queue, shelf |
 | `ZC_DASHBOARD_PORT` | `9121` | plain HTTP, for a trusted network only |
-| `ZC_HOUSEHOLD`, `ZC_SERVER_NAME` | `Home`, `Zima Connect Hub` | names |
+| `ZC_HOUSEHOLD`, `ZC_SERVER_NAME` | `Home`, `Leven Connect Hub` | names |
 | `ZC_OFFLINE` | | `1`: no relays, home network only |
 
 ## Staying compatible

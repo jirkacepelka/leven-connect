@@ -45,7 +45,7 @@ import java.io.File
 class ConnectService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loop: Job? = null
-    private var nextId = 1000
+    private val notices = java.util.concurrent.atomic.AtomicInteger(1000)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -105,7 +105,7 @@ class ConnectService : Service() {
         )
         return NotificationCompat.Builder(this, ZimaConnectApp.CH_SERVICE)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Zima Connect")
+            .setContentTitle("Leven Connect")
             .setContentText("Ready to receive from your devices")
             .setContentIntent(open)
             .setOngoing(true)
@@ -115,12 +115,14 @@ class ConnectService : Service() {
 
     private fun handleLs(ev: JSONObject) {
         when (ev.optString("kind")) {
-            "incoming" -> LocalSendBridge.ask(this, ev, nextId++)
+            "incoming" -> LocalSendBridge.ask(this, ev, notices.getAndIncrement())
+            "missed", "done" -> Sharing.requests.firstOrNull { it.local == ev.optString("session") }?.let { Sharing.close(this, it.id) }
             "received" -> {
                 val name = ev.getString("name")
                 val from = ev.getString("from")
-                val shown = saveToDownloads(File(ev.getString("path")), name)
-                AppModel.log("file", "Received $name", "from $from with LocalSend · $shown")
+                val saved = publishDownload(this, File(ev.getString("path")))
+                val shown = saved.folder
+                AppModel.log("file", "Received $name", "from $from with LocalSend · $shown", uri = saved.uri)
                 notify("File from $from", "$name saved in $shown")
             }
             "lagged" -> scope.launch { missed(ev) }
@@ -136,6 +138,9 @@ class ConnectService : Service() {
 
     private suspend fun handle(ev: JSONObject) {
         when (ev.optString("kind")) {
+            "share_request" -> Sharing.offer(this, ev, notices.getAndIncrement())
+            "share_closed" -> Sharing.close(this, ev.getLong("req_id"))
+            "transfer" -> Sharing.progress(ev)
             "clipboard" -> {
                 val text = ev.getString("text")
                 val from = ev.getString("from_name")
@@ -145,14 +150,15 @@ class ConnectService : Service() {
                     withContext(Dispatchers.Main) { TextOffers.copy(this@ConnectService, text) }
                     notify("Text from $from", "Copied. Paste it anywhere.")
                 } else {
-                    TextOffers.offer(this, from, text, nextId++)
+                    TextOffers.offer(this, from, text, notices.getAndIncrement())
                 }
             }
             "file_received" -> {
                 val name = ev.getString("name")
                 val from = ev.getString("from_name")
-                val shown = saveToDownloads(File(ev.getString("path")), name)
-                AppModel.log("file", "Received $name", "from $from · $shown")
+                val saved = publishDownload(this, File(ev.getString("path")))
+                val shown = saved.folder
+                AppModel.log("file", "Received $name", "from $from · $shown", uri = saved.uri)
                 notify("File from $from", "$name saved in $shown")
             }
             "notification" -> {
@@ -196,7 +202,7 @@ class ConnectService : Service() {
                 val url = ev.getString("url")
                 AppModel.log("link", "Link from $from", url)
                 val view = PendingIntent.getActivity(
-                    this, nextId, Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    this, notices.get(), Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     PendingIntent.FLAG_IMMUTABLE,
                 )
                 notify("Link from $from", url, view)
@@ -259,25 +265,10 @@ class ConnectService : Service() {
             .setAutoCancel(true)
             .build()
         runCatching {
-            NotificationManagerCompat.from(this).notify(nextId++, n)
+            NotificationManagerCompat.from(this).notify(notices.getAndIncrement(), n)
         } // fails silently when the notification permission was not granted
     }
 
-    /** Move a received file into the public Downloads/Zima Connect folder. Returns where it ended up. */
-    private fun saveToDownloads(file: File, name: String): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "the app's folder"
-        return runCatching {
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, name)
-                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Zima Connect")
-            }
-            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: error("no uri")
-            contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
-            file.delete()
-            "Downloads/Zima Connect"
-        }.getOrDefault("the app's folder")
-    }
 }
 
 /**

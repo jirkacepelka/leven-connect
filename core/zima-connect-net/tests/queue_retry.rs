@@ -161,3 +161,29 @@ async fn unusable_and_forbidden_items_are_dropped() {
     assert_eq!(phone.pull_inbox().await.unwrap(), 0);
     assert_eq!(h.waiting(), 0);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn declining_an_offline_file_removes_only_that_item() {
+    let h = home("declined").await;
+    h.send_file().await;
+    let phone = Node::start_interactive(cfg(&h.dir, "phone", false))
+        .await
+        .unwrap();
+    let mut events = phone.subscribe();
+    let reject = async {
+        while let Ok(ev) = events.recv().await {
+            if let Event::ShareRequest { req_id, .. } = ev {
+                phone.answer_share(req_id, false).unwrap();
+                return;
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let (result, ()) = tokio::join!(phone.pull_inbox(), reject);
+        assert_eq!(result.unwrap(), 0);
+    })
+    .await
+    .unwrap();
+    assert_eq!(h.waiting(), 0);
+    assert!(!h.dir.join("phone/dl/photo.jpg").exists());
+}

@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
+    private var sharedText by mutableStateOf<String?>(null)
     private var shared by mutableStateOf<List<Uri>>(emptyList())
 
     private val askNotifications =
@@ -24,6 +25,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        appearance = getSharedPreferences("zc", MODE_PRIVATE).getString("appearance", "System") ?: "System"
         handleIntent(intent)
 
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -34,7 +36,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             ZimaTheme {
-                App(shared = shared, clearShared = { shared = emptyList() })
+                App(shared, sharedText) { shared = emptyList(); sharedText = null; setIntent(Intent()) }
             }
         }
     }
@@ -59,7 +61,7 @@ class MainActivity : ComponentActivity() {
         Ringer.stop(this) // opening the app silences "find my phone"
     }
 
-    /** Files shared to Zima Connect from other apps (gallery, files, …). */
+    /** Files shared to Leven Connect from other apps (gallery, files, …). */
     private fun handleIntent(intent: Intent?) {
         if (intent?.getBooleanExtra("ask_screen", false) == true) {
             intent.removeExtra("ask_screen")
@@ -73,7 +75,8 @@ class MainActivity : ComponentActivity() {
                 } else {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
                 }
-                if (uri != null) shared = listOf(uri)
+                shared = listOfNotNull(uri?.takeIf { it.scheme == "content" && it.authority != "$packageName.files" })
+                sharedText = if (shared.isEmpty()) intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() } else null
             }
             Intent.ACTION_SEND_MULTIPLE -> {
                 @Suppress("DEPRECATION")
@@ -82,7 +85,8 @@ class MainActivity : ComponentActivity() {
                 } else {
                     intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
                 }
-                if (!uris.isNullOrEmpty()) shared = uris.toList()
+                sharedText = null
+                shared = uris.orEmpty().filter { it.scheme == "content" && it.authority != "$packageName.files" }
             }
         }
     }

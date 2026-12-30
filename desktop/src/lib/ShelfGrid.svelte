@@ -65,7 +65,7 @@
   async function save(i: ShelfItem) {
     try {
       const path = await api.shelfGet(i.id);
-      say(`Saved ${i.name} in your Zima Connect folder`);
+      say(`Saved ${i.name} in your Leven Connect folder`);
       api.reveal(path);
     } catch (e) {
       say(errText(e), true);
@@ -124,7 +124,7 @@
   </div>
 
   {#if !household}
-    <div class="empty-line" style="border-top:0;padding-left:0">The shelf lives on your Zima Connect server. Join the server first (Settings, Add device).</div>
+    <div class="empty-line" style="border-top:0;padding-left:0">The shelf lives on your Leven Connect server. Join the server first (Settings, Add device).</div>
   {:else if items.length === 0}
     <div class="dropzone" class:over={dragging}>
       <Icon name="upload" size={22} />

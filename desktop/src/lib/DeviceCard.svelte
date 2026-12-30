@@ -34,15 +34,19 @@
     flex-direction: column;
     text-align: left;
     width: 100%;
-    background: none;
-    border-radius: 16px;
-    transition: transform 0.15s;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    align-items:center;
+    overflow:hidden;
+    border-radius: 8px;
+    transition: transform 160ms, box-shadow 160ms;
   }
   .dev {
     padding: 14px 10px 16px;
   }
   .dev:hover {
     transform: translateY(-2px);
+    box-shadow: 0 0 0 1px var(--on), var(--shadow);
   }
   .dev.over {
     box-shadow: 0 0 0 2px var(--hue);
@@ -57,6 +61,7 @@
     opacity: 0.55;
   }
   .info {
+    max-width:100%;
     padding: 10px 4px 0;
     text-align: center;
     justify-items: center;
@@ -126,7 +131,7 @@
     inset: 0;
     display: grid;
     place-items: center;
-    border-radius: 16px;
+    border-radius: 8px;
     background: color-mix(in srgb, var(--ground) 80%, transparent);
     font-weight: 600;
     text-align: center;

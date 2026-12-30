@@ -1,6 +1,6 @@
 [package]
 name = "zima-connect-hub"
-description = "Zima Connect household server (runs on ZimaOS)"
+description = "Leven Connect household server (runs on ZimaOS)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

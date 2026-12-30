@@ -6,6 +6,7 @@
   import { PALETTE, api, errText, type Household, type Settings } from '$lib/api';
 
   let {
+    contacts,
     name,
     household,
     say,
@@ -14,6 +15,7 @@
     onLeave,
     onCheckUpdate
   }: {
+    contacts: import('$lib/api').Contact[];
     name: string;
     household: Household | null;
     say: (t: string, err?: boolean) => void;
@@ -23,6 +25,19 @@
     onCheckUpdate: () => void;
   } = $props();
 
+  let theme = $state('system');
+  function chooseTheme(mode: string) {
+    theme = mode;
+    document.documentElement.dataset.theme = mode;
+    localStorage.setItem('appearance', mode);
+  }
+  function trust(id: string, allow: boolean) {
+    if (!prefs) return;
+    const ids = prefs.trusted_files.filter((other) => other !== id);
+    save({trusted_files: allow ? [...ids, id] : ids});
+  }
+
+  let packaged = $state(false);
   let version = $state('');
 
   let prefs = $state<Settings | null>(null);
@@ -30,7 +45,9 @@
   let draft = $state('');
 
   onMount(() => {
+    theme = localStorage.getItem("appearance") ?? "system";
     api.settings().then((s) => (prefs = s));
+    api.packagedWindows().then((v) => (packaged = v));
     api.appVersion().then((v) => (version = v));
   });
 
@@ -68,9 +85,29 @@
 </script>
 
 <div class="title-row">
-  <div><h1>This computer</h1><div class="finding">How Zima Connect behaves on this computer.</div></div>
+  <div><h1>This computer</h1><div class="finding">How Leven Connect behaves on this computer.</div></div>
 </div>
 
+<section class="card" aria-label="Appearance">
+  <div class="row"><div class="grow name">Appearance</div>
+    {#each ['system','light','dark'] as mode}
+      <button class="btn" class:btn-primary={theme === mode} class:btn-secondary={theme !== mode} aria-pressed={theme === mode} onclick={() => chooseTheme(mode)}>
+        {mode[0].toUpperCase()+mode.slice(1)}
+      </button>
+    {/each}
+  </div>
+</section>
+{#if prefs && contacts.length}
+  <section class="card" aria-label="Trusted devices">
+    <div class="card-head"><h2>Trusted devices</h2></div>
+    {#each contacts as c (c.id)}
+      <div class="row">
+        <div class="grow"><div class="name">{c.name} · {c.id.slice(0,8)}</div><div class="sub">Automatically save files from this device</div></div>
+        <label class="switch"><input type="checkbox" role="switch" aria-label={'Trust '+c.name} checked={prefs.trusted_files.includes(c.id)} onchange={(e) => trust(c.id,e.currentTarget.checked)} /><i></i></label>
+      </div>
+    {/each}
+  </section>
+{/if}
 <section class="card" aria-labelledby="h-name">
   <div class="card-head"><h2 id="h-name">Name</h2></div>
   <div class="row">
@@ -118,7 +155,7 @@
   <div class="card-head"><h2 id="h-bg">Background</h2></div>
   {#if prefs}
     <div class="row">
-      <div class="grow"><div class="name">Keep running when the window is closed</div><div class="sub">Files, clipboard and “find my device” keep working. Zima Connect stays in the tray.</div></div>
+      <div class="grow"><div class="name">Keep running when the window is closed</div><div class="sub">Files, clipboard and “find my device” keep working. Leven Connect stays in the tray.</div></div>
       <label class="switch"><input type="checkbox" role="switch" aria-label="Keep running in the tray" checked={prefs.background} onchange={(e) => save({ background: e.currentTarget.checked })} /><i></i></label>
     </div>
     <div class="row">
@@ -164,7 +201,7 @@
     </div>
     <div class="sub" style="padding:14px 20px 4px;font-weight:600">Receive from other devices</div>
     <div class="row">
-      <div class="grow"><div class="name">Clipboard</div><div class="sub">Other devices may send texts here. You get a notification with a Copy button.</div></div>
+      <div class="grow"><div class="name">Clipboard</div><div class="sub">Review incoming text before copying it to your clipboard.</div></div>
       <label class="switch"><input type="checkbox" role="switch" aria-label="Clipboard" checked={prefs.clipboard_in} onchange={(e) => save({ clipboard_in: e.currentTarget.checked })} /><i></i></label>
     </div>
     {#if prefs.clipboard_in}
@@ -174,7 +211,7 @@
       </div>
     {/if}
     <div class="row">
-      <div class="grow"><div class="name">Links</div><div class="sub">Other devices may send web links here. You get a notification with an Open button.</div></div>
+      <div class="grow"><div class="name">Links</div><div class="sub">Review incoming web links before copying them to your clipboard.</div></div>
       <label class="switch"><input type="checkbox" role="switch" aria-label="Links" checked={prefs.links_in} onchange={(e) => save({ links_in: e.currentTarget.checked })} /><i></i></label>
     </div>
     {#if prefs.links_in}
@@ -206,8 +243,8 @@
 <section class="card" aria-labelledby="h-ver">
   <div class="card-head"><h2 id="h-ver">Updates</h2></div>
   <div class="row">
-    <div class="grow"><div class="name">Zima Connect {version}</div><div class="sub">New versions are found automatically and installed with one click, no reinstalling.</div></div>
-    <button class="btn btn-secondary" onclick={onCheckUpdate}>Check for updates</button>
+    <div class="grow"><div class="name">Leven Connect {version}</div><div class="sub">{packaged ? 'Install a newer MSIX package to update this preview.' : 'Leven Connect checks for updates automatically.'}</div></div>
+    {#if !packaged}<button class="btn btn-secondary" onclick={onCheckUpdate}>Check for updates</button>{/if}
   </div>
 </section>
 

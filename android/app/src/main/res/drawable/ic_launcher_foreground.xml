@@ -4,11 +4,11 @@
     android:height="108dp"
     android:viewportWidth="64"
     android:viewportHeight="64">
-    <!-- The Z with two nodes, inside the adaptive-icon safe zone. -->
+    <!-- The L with two nodes, inside the adaptive-icon safe zone. -->
     <group android:scaleX="0.62" android:scaleY="0.62" android:pivotX="32" android:pivotY="32">
         <path
             android:fillColor="#00000000"
-            android:pathData="M21,21.5h22L21,42.5h22"
+            android:pathData="M21,21.5v13a8,8 0,0 0,8 8h14"
             android:strokeColor="#FFFFFF"
             android:strokeWidth="5"
             android:strokeLineCap="round"

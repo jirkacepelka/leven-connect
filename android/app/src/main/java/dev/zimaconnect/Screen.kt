@@ -133,7 +133,7 @@ object ScreenBridge {
                     video(op.optLong("after", -1))
                 }
                 "tap", "hold", "swipe", "key" -> {
-                    val i = input ?: return err("Allow control: turn on Zima Connect in the phone's Accessibility settings.")
+                    val i = input ?: return err("Allow control: turn on Leven Connect in the phone's Accessibility settings.")
                     val (w, h) = realSize(ctx)
                     fun px(v: Double) = v.coerceIn(0.0, 1.0)
                     when (kind) {
@@ -448,7 +448,7 @@ fun ScreenCard(say: (String) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("Touch from my other devices", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        if (ScreenInputService.control) "Allowed. Turn it off in Accessibility settings." else "Off. Needs Zima Connect in Accessibility settings.",
+                        if (ScreenInputService.control) "Allowed. Turn it off in Accessibility settings." else "Off. Needs Leven Connect in Accessibility settings.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

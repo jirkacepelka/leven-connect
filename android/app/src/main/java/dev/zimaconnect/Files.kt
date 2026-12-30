@@ -104,7 +104,7 @@ fun FilesCard(say: (String) -> Unit) {
                     on = it
                     prefs.edit().putBoolean("files_share", it).apply()
                     if (it && !FilesBridge.allowed()) {
-                        say("Allow access to all files for Zima Connect, then come back")
+                        say("Allow access to all files for Leven Connect, then come back")
                         val i = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         runCatching { ctx.startActivity(i) }
                     }

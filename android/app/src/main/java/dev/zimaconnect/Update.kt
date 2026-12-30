@@ -125,7 +125,7 @@ object Updater {
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
-            throw ApiException("Allow Zima Connect to install apps, then press Update again")
+            throw ApiException("Allow Leven Connect to install apps, then press Update again")
         }
         val file = File(ctx.cacheDir, "update.apk")
         withContext(Dispatchers.IO) {
@@ -224,7 +224,7 @@ fun UpdateBanner(say: (String) -> Unit) {
         val busy = Updater.progress != null
         AlertDialog(
             onDismissRequest = { if (!busy) open = false },
-            title = { Text("Zima Connect ${info.latest}") },
+            title = { Text("Leven Connect ${info.latest}") },
             text = {
                 Column {
                     Text(
@@ -287,7 +287,7 @@ fun UpdateCard(say: (String) -> Unit) {
     var checking by remember { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
-            Text("Zima Connect ${Updater.currentVersion(ctx)}", style = MaterialTheme.typography.titleMedium)
+            Text("Leven Connect ${Updater.currentVersion(ctx)}", style = MaterialTheme.typography.titleMedium)
             Text(
                 "New versions are found automatically and installed with one tap, no reinstalling.",
                 style = MaterialTheme.typography.bodySmall,

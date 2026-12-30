@@ -22,6 +22,7 @@
     onAdd,
     onShowActivity,
     onlistenDrop,
+    useActivity,
     onReveal,
     onRefresh
   }: {
@@ -39,6 +40,7 @@
     onAdd: () => void;
     onShowActivity: () => void;
     onlistenDrop: (h: ((paths: string[]) => void) | null) => void;
+    useActivity: (a: Activity, resend?: boolean) => void;
     onReveal: (path: string) => void;
     onRefresh: () => void;
   } = $props();
@@ -83,17 +85,17 @@
     ({ clipboard: 'clipboard', file: 'file', ring: 'bell', notification: 'bell', pair: 'link', link: 'globe', shelf: 'shelf', sms: 'clipboard', call: 'call' } as Record<string, string>)[k] ?? 'activity';
 </script>
 
-<div class="title-row" style="margin-bottom:36px">
+<div class="title-row">
   <div>
     <h1>Home</h1>
     <div class="finding num">
-      {#if !contacts.length}No other devices yet{:else if !away.length}{contacts.length === 1 ? 'Your device is' : `All ${contacts.length} devices are`} connected{:else}{online} of {contacts.length} devices online · {away.slice(0, 2).join(', ')}{away.length > 2 ? ` and ${away.length - 2} more` : ''} offline{/if}
+      {#if !contacts.length}Local Connect{:else if !away.length}{contacts.length === 1 ? 'Your device is' : `All ${contacts.length} devices are`} connected{:else}{online} of {contacts.length} devices online · {away.slice(0, 2).join(', ')}{away.length > 2 ? ` and ${away.length - 2} more` : ''} offline{/if}
     </div>
   </div>
   <div class="actions">
     {#if on('show_shelf')}<button class="btn btn-secondary" data-drop-panel="shelf" class:over={dragging && overId === 'panel:shelf'} onclick={() => (panel = 'shelf')}><Icon name="shelf" size={15} /> Shelf</button>{/if}
     {#if on('show_send')}<button class="btn btn-primary" data-drop-panel="send" class:over={dragging && overId === 'panel:send'} onclick={() => (panel = 'send')}><Icon name="upload" size={15} /> Send</button>{/if}
-    <button class="btn btn-secondary" onclick={onAdd}><Icon name="plus" size={15} /> Add device</button>
+    {#if contacts.length}<button class="btn btn-secondary" onclick={onAdd}><Icon name="plus" size={15} /> Add device</button>{/if}
   </div>
 </div>
 
@@ -121,9 +123,24 @@
     {/if}
   </div>
   {#if contacts.length === 0}
-    <div class="empty-line" style="border-top:0;padding-left:0">
-      No other devices yet. {#if household}Ask the server owner for an invitation, or{:else}Join your server, or{/if}
-      <button class="link" onclick={onAdd}>add a device</button>.
+    <div class="first-pair">
+      <svg viewBox="0 0 196 104" width="196" height="104" fill="none" aria-hidden="true">
+        <g stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+          <rect x="18" y="16" width="102" height="68" rx="7" fill="var(--surface)"/>
+          <path d="M7 84h124l-5 7H12z" fill="var(--surface)"/>
+          <path d="M49 42v16q0 6 6 6h16" stroke-width="4"/><circle cx="49" cy="42" r="4" fill="currentColor"/><circle cx="71" cy="64" r="4" fill="currentColor"/>
+          <rect x="143" y="29" width="41" height="67" rx="7" fill="var(--surface)"/>
+          <path d="M159 36h9m-8 53h7"/>
+          <path d="M85 54h72" stroke-dasharray="2 7"/>
+          <circle cx="120" cy="54" r="13" fill="var(--primary)" stroke="var(--primary)"/>
+          <path d="M114 51h12l-3-3m3 9h-12l3 3" stroke="#fff" stroke-width="1.6"/>
+        </g>
+      </svg>
+      <div>
+        <h2>Connect your first device</h2>
+        <p>{household ? 'Use an invitation to add a phone or computer.' : 'Pair directly with a code or join your household server.'}</p>
+        <button class="btn btn-primary" onclick={onAdd}><Icon name="plus" size={16}/> Add device</button>
+      </div>
     </div>
   {:else}
     <div class="devgrid">
@@ -141,13 +158,16 @@
 <section aria-labelledby="h-act" class="block">
   <div class="head">
     <h2 id="h-act">Activity</h2>
-    {#if activities.length > 6}<button class="link" onclick={onShowActivity}>Show all</button>{/if}
+    {#if activities.length > 0}<button class="link" onclick={onShowActivity}>Show all</button>{/if}
   </div>
   <div class="list">
     {#each activities.slice(0, 6) as a, n (a.id)}
       <div class="row" class:first={n === 0}>
         <Icon name={a.ok ? activityIcon(a.kind) : 'alert'} size={18} />
-        <div class="grow"><div class="name">{a.title}</div><div class="sub">{a.detail}</div></div>
+        <button class="grow history-item" disabled={!a.path && !a.can_copy} onclick={() => useActivity(a)}>
+          <span class="name">{a.title}</span><span class="sub">{a.detail}</span>
+        </button>
+        {#if a.path || a.can_copy}<button class="link" onclick={() => useActivity(a,true)}>Send again</button>{/if}
         {#if a.path}<button class="link" onclick={() => onReveal(a.path!)}>Show</button>{/if}
         <span class="sub num">{ago(a.ts)}</span>
       </div>
@@ -160,22 +180,25 @@
 
 <style>
   .block {
-    margin-bottom: 44px;
+    margin-bottom: 32px;
   }
   .head {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 16px;
     margin-bottom: 16px;
     flex-wrap: wrap;
   }
-  .head h2 {
+  .first-pair { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:32px; border-radius:8px; background:var(--hue-pale); padding:32px 24px; }
+  .first-pair svg { color:var(--hue); }
+  .first-pair p { margin:8px 0 16px; max-width:320px; color:var(--muted); }
+  .head h2, .first-pair h2 {
     margin: 0;
-    font-size: 16px;
-    font-weight: 600;
+    font-size: 18px;
+    font-weight: 500;
   }
   .list {
-    border-top: 1px solid var(--rule);
+    background:var(--surface); border:1px solid var(--rule); border-radius:8px; padding:0 16px;
   }
   .list :global(.row) {
     padding-left: 0;
@@ -194,9 +217,9 @@
     margin-left: auto;
   }
   .chip {
-    height: 26px;
+    height: 32px;
     padding: 0 11px;
-    border-radius: 99px;
+    border-radius: 8px;
     box-shadow: inset 0 0 0 1px var(--control);
     background: var(--surface);
     font-size: 13px;

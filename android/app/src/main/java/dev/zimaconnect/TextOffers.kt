@@ -43,7 +43,7 @@ object TextOffers {
     fun setAutomatic(ctx: Context, on: Boolean) = ctx.getSharedPreferences("zc", Context.MODE_PRIVATE).edit().putBoolean("clip_auto", on).apply()
 
     fun copy(ctx: Context, text: String) =
-        ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Zima Connect", text))
+        ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Leven Connect", text))
 
     @Synchronized
     fun take(id: Int): String? = waiting.remove(id)

@@ -182,7 +182,7 @@
     sending = false;
     const failed = staged.filter((s) => s.state === 'failed').length;
     if (ok) say(queued ? `Sent. ${queued} will arrive when ${c.name} is back (the server keeps it)` : `Sent to ${c.name}`, false);
-    if (failed) say(`${failed} could not be sent`, true);
+    if (failed) say(staged.find((s) => s.state === "failed")?.detail || "Could not send", true);
     setTimeout(() => (staged = staged.filter((s) => s.state !== 'done')), 900);
     refresh();
   }

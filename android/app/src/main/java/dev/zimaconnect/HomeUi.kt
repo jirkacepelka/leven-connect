@@ -149,7 +149,7 @@ fun HomePage(onOpen: (String) -> Unit, onAdd: () -> Unit, onHousehold: () -> Uni
     var filter by remember { mutableStateOf("all") }
     var preview by remember { mutableStateOf<ShelfItem?>(null) }
     var uploading by remember { mutableStateOf(false) }
-    val dark = isSystemInDarkTheme()
+    val dark = appearance == "Dark" || (appearance == "System" && isSystemInDarkTheme())
 
     LaunchedEffect(household != null) {
         while (household != null) {
@@ -175,7 +175,7 @@ fun HomePage(onOpen: (String) -> Unit, onAdd: () -> Unit, onHousehold: () -> Uni
                     AppModel.shelfPut(file, label)
                     say("Put on your shelf")
                 } finally {
-                    file.delete()
+                    Sources.release(file)
                 }
             } catch (e: Throwable) {
                 say(e.message ?: "Could not use the shelf")
@@ -215,7 +215,7 @@ fun HomePage(onOpen: (String) -> Unit, onAdd: () -> Unit, onHousehold: () -> Uni
                 }
             }
             if (household == null) {
-                Text("The shelf lives on your Zima Connect server. Join the server first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("The shelf lives on your Leven Connect server. Join the server first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else if (AppModel.shelf.isEmpty()) {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)).clickable { pick() }.padding(24.dp),
@@ -265,11 +265,11 @@ fun HomePage(onOpen: (String) -> Unit, onAdd: () -> Unit, onHousehold: () -> Uni
                         Text("Connect your devices", style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Join your Zima Connect server once and your devices find each other automatically. No account or domain.",
+                            "Join your Leven Connect server once and your devices find each other automatically. No account or domain.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(20.dp))
-                        Button(onClick = onAdd) { Text("Join server") }
+                        Button(onClick = onAdd) { Text("Add device") }
                     } else {
                         Text("You are in ${household.name}", style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(6.dp))
@@ -335,7 +335,9 @@ fun HomePage(onOpen: (String) -> Unit, onAdd: () -> Unit, onHousehold: () -> Uni
 private fun DeviceCard(c: Contact, dark: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val hue = hueOf(c)
     Column(
-        modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 8.dp),
+        modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.fillMaxWidth().height(128.dp), contentAlignment = Alignment.Center) {
@@ -384,12 +386,16 @@ fun SendPage(say: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val contacts = AppModel.contacts
+    var clipboard by remember { mutableStateOf<String?>(null) }
+    clipboard?.let { text ->
+        SharePicker(emptyList(), text, scope, { clipboard = null }, say)
+    }
     var outgoing by remember { mutableStateOf<Pair<File, String>?>(null) }
     LaunchedEffect(Unit) { AppModel.lookNearby() }
     val pickSend = rememberLauncherForFile { uri ->
         scope.launch {
             try {
-                outgoing = copyToCache(ctx, uri)
+                outgoing = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { copyToCache(ctx, uri) }
             } catch (e: Throwable) {
                 say(e.message ?: "Could not read the file")
             }
@@ -397,7 +403,7 @@ fun SendPage(say: (String) -> Unit) {
     }
     outgoing?.let { (file, label) ->
         AlertDialog(
-            onDismissRequest = { file.delete(); outgoing = null },
+            onDismissRequest = { Sources.release(file); outgoing = null },
             title = { Text("Send $label to…") },
             text = {
                 Column {
@@ -406,12 +412,12 @@ fun SendPage(say: (String) -> Unit) {
                             outgoing = null
                             scope.launch {
                                 try {
-                                    AppModel.sendFile(c, file, label)
-                                    say("Sent to ${c.name}")
+                                    val result = AppModel.sendFile(c, file, label)
+                                    say(if (result == Delivery.Queued) "Queued for ${c.name}" else "Sent to ${c.name}")
                                 } catch (e: Throwable) {
                                     say(e.message ?: "Could not send")
                                 } finally {
-                                    file.delete()
+                                    Sources.release(file)
                                 }
                             }
                         }) { Text(c.name) }
@@ -429,7 +435,7 @@ fun SendPage(say: (String) -> Unit) {
                                     } catch (e: Throwable) {
                                         say(e.message ?: "Could not send")
                                     } finally {
-                                        file.delete()
+                                        Sources.release(file)
                                     }
                                 }
                             }) { Text(p.alias) }
@@ -438,18 +444,24 @@ fun SendPage(say: (String) -> Unit) {
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { file.delete(); outgoing = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { Sources.release(file); outgoing = null }) { Text("Cancel") } },
         )
     }
 
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 8.dp)) {
         Text(
-            "Goes straight to the device you pick. Nothing is kept.",
+            "Choose what to send, then pick a device.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(16.dp))
+        Button(modifier = Modifier.fillMaxWidth(), onClick = {
+            val clip = ctx.getSystemService(android.content.ClipboardManager::class.java).primaryClip
+            val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+            if (text.isNullOrBlank()) say("No text on the clipboard") else clipboard = text
+        }) { Text("Send clipboard") }
+        Spacer(Modifier.height(12.dp))
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)).clickable { pickSend() }.padding(vertical = 56.dp, horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -458,29 +470,10 @@ fun SendPage(say: (String) -> Unit) {
             Spacer(Modifier.height(8.dp))
             Text("Choose a file to send", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Then pick which device gets it. Devices nearby with LocalSend or Quick Share are listed too.",
+                "Send to your devices or someone nearby using LocalSend.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-/** What was sent and received lately. */
-@Composable
-fun ActivityScreen() {
-    LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp)) {
-        if (AppModel.activities.isEmpty()) {
-            item { Text("Nothing yet. Things you send and receive show up here.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        items(AppModel.activities) { a ->
-            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                Row {
-                    Text(a.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Text(ago(a.ts), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (a.detail.isNotEmpty()) Text(a.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
         }
     }
 }

@@ -269,7 +269,7 @@ fn top(href: &str) -> String {
     response_xml(
         href,
         &Entry {
-            name: "Zima Connect".into(),
+            name: "Leven Connect".into(),
             dir: true,
             size: 0,
             mtime: 0,

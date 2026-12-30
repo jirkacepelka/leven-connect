@@ -1,11 +1,11 @@
-# Zima Connect
+# Leven Connect
 
 Connects your computers and phones: files, clipboard, notifications, calls and texts, remote
 control. At home and away, with your own server or without one.
 
 It is also a toolkit: everything between devices, including LocalSend and Quick Share, is one Rust
 library that distributions and other apps can build on. See
-[Building on Zima Connect](docs/implementing.md).
+[Building on Leven Connect](docs/implementing.md).
 
 ## How it works
 
@@ -18,7 +18,7 @@ The household server is **optional**. Two devices can be paired with a code and 
 The server adds:
 
 - one list of people and devices, with rules for who may do what to whom,
-- a queue for things sent to a device that is off (kept for two days, encrypted for that device),
+- an encrypted offline queue (10 minutes by default for notifications, 48 hours for files and clipboard text),
 - a personal shelf for files (**not** encrypted: whoever manages the server can read it),
 - optionally your own relay, when the server has a public address.
 
@@ -41,7 +41,33 @@ The server adds:
 LocalSend and Quick Share see a device only for ten minutes after you ask for it.
 
 There is no app for macOS and iOS yet. What is ready for one and what these systems allow is in
-[Building on Zima Connect](docs/implementing.md).
+[Building on Leven Connect](docs/implementing.md).
+
+## Local Connect
+
+On a paired computer or phone, review the sender and preview before choosing **Accept**, **Copy**
+or **Decline**. Live requests expire after two minutes. Both updated apps wait for file approval
+before transferring the original. JPEG and PNG photos can include a thumbnail. Other files show
+their name and size. The sender sees whether a live transfer succeeded, was declined or expired.
+Offline delivery is marked **Queued** and has no later read receipt.
+
+Under **Settings → Trusted devices**, opt in to saving files automatically for individual devices.
+This never opens a file. Nearby LocalSend and Quick Share devices still require confirmation.
+Use **Appearance** to follow the system or choose a light or dark theme.
+
+Use **Activity** to search and filter the current session, open a document, copy text or links,
+or send an item again. On desktop, **Show** reveals a file in its folder. Executables, shortcuts
+and unrecognized types are revealed instead of launched. Android opens files through the system
+viewer and offers a Downloads shortcut. Content grants can expire when the source app closes.
+History lives in memory (100 desktop items, 50 Android items). Clipboard contents can be sensitive.
+
+Android accepts shared files, plain text and web links. For the Windows 11 Share menu, use
+the [MSIX preview](desktop/windows/README.md). The regular standalone installer supports drag
+and drop and sending from the clipboard.
+
+The interface uses the [Leven design tokens](https://github.com/Leven-OS/design/tree/7b2c8cfafa2073d4004335dcad8aa033d20f7fc2)
+and Sora (SIL OFL). Existing package IDs, storage keys, protocol identifiers, repository URLs and
+update channels remain compatible with earlier installations.
 
 ## Parts
 
@@ -71,12 +97,19 @@ docker logs zima-connect
 Open `http://<server>:9121`. The first time it asks for the code from the log and for a new
 password. The dashboard uses plain HTTP: open it only from a network you trust.
 
+In **Server → Notifications** set the maximum time in minutes. Zero disables offline notification
+storage. The dashboard persists the value in the data volume and applies shorter limits to waiting
+items immediately. Before the first dashboard change, the server uses `ZC_NOTIFICATION_TTL_MINUTES`
+(default 10). Files and clipboard items keep their separate two-day deadline. Rebuild the server
+from this branch to use these controls before a new container is published.
+
 ### Building
 
 ```bash
 cd desktop
-npm install
-npm run tauri build
+npm ci
+npm run check
+npx tauri build
 ```
 
 The Android app needs the native library first, see `.github/workflows/release.yml`.

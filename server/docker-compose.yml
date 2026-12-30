@@ -1,4 +1,4 @@
-# Zima Connect household server.
+# Leven Connect household server.
 # Host networking lets devices on your home network find the server directly
 # (mDNS); outside the home they reach it through the relay. No open ports,
 # no domain and no account are needed. Optional: with a public IP address you can run
@@ -14,5 +14,6 @@ services:
       - /DATA/AppData/zima-connect/data:/data
     environment:
       - ZC_HOUSEHOLD=Home
-      - ZC_SERVER_NAME=Zima Connect Hub
+      - ZC_SERVER_NAME=Leven Connect Hub
       - ZC_DASHBOARD_PORT=9121
+      - ZC_NOTIFICATION_TTL_MINUTES=${ZC_NOTIFICATION_TTL_MINUTES:-10}

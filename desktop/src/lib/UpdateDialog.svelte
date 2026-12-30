@@ -47,7 +47,7 @@
   }
 </script>
 
-<Dialog title="Zima Connect {info.latest}" {onclose}>
+<Dialog title="Leven Connect {info.latest}" {onclose}>
   <p class="lead">You have {info.current}. Your devices, people and settings stay as they are.</p>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="notes" role="region" tabindex="0" aria-label="What is new">
@@ -61,7 +61,7 @@
     <div class="bar" role="progressbar" aria-valuenow={progress ? Math.round((progress[0] / Math.max(progress[1], 1)) * 100) : 0} aria-valuemin="0" aria-valuemax="100">
       <i style="width: {progress ? Math.round((progress[0] / Math.max(progress[1], 1)) * 100) : 4}%"></i>
     </div>
-    <div class="sub num">{progress ? `${mb(progress[0])} of ${mb(progress[1])}` : 'Starting…'} · Zima Connect restarts by itself.</div>
+    <div class="sub num">{progress ? `${mb(progress[0])} of ${mb(progress[1])}` : 'Starting…'} · Leven Connect restarts by itself.</div>
   {/if}
   <div class="actions">
     <button class="btn btn-secondary" onclick={onclose} disabled={working}>Later</button>

@@ -1,4 +1,4 @@
-//! Peer-to-peer transport and household model for Zima Connect.
+//! Peer-to-peer transport and household model for Leven Connect.
 //!
 //! Devices dial each other by public key ([`iroh`]); the path (same network via
 //! mDNS, hole-punched direct, relay fallback) is chosen automatically. Nobody
@@ -30,7 +30,10 @@ pub mod safefile;
 mod screen;
 mod seal;
 mod serving;
+mod shares;
 mod shelf;
+pub use shares::Share;
+use shares::{Progress, Transfer};
 mod store;
 mod visibility;
 pub mod webdav;
@@ -63,7 +66,7 @@ pub use shelf::{Audience, ShelfItem};
 pub use store::Peer;
 use store::Store;
 
-/// ALPN identifying the Zima Connect protocol.
+/// ALPN identifying the Leven Connect protocol.
 pub const ALPN: &[u8] = b"zima-connect/1";
 const TICKET_PREFIX: &str = "zc1-";
 const JOIN_PREFIX: &str = "zch1-";
@@ -112,6 +115,24 @@ pub enum Event {
         from: String,
         from_name: String,
         text: String,
+    },
+    ShareRequest {
+        req_id: u64,
+        from: String,
+        from_name: String,
+        share: Share,
+    },
+    ShareClosed {
+        req_id: u64,
+    },
+    Transfer {
+        id: u64,
+        name: String,
+        size: u64,
+        bytes: u64,
+        outgoing: bool,
+        waiting: bool,
+        finished: bool,
     },
     FileReceived {
         from: String,
@@ -308,10 +329,12 @@ fn unusable(m: impl std::fmt::Display) -> anyhow::Error {
 enum Body {
     /// Raw file bytes (direct, already end-to-end encrypted by QUIC).
     Plain(tokio::fs::File, u64),
+    Upload(tokio::fs::File, u64, Progress),
     /// File sealed for the recipient (for the server queue).
     Sealed {
         file: tokio::fs::File,
         size: u64,
+        progress: Progress,
         sealer: Box<seal::Sealer>,
     },
 }
@@ -356,6 +379,9 @@ struct Who {
 }
 
 struct Inner {
+    interactive: bool,
+    decisions: Mutex<HashMap<u64, tokio::sync::oneshot::Sender<bool>>>,
+    transfers: Mutex<HashMap<u64, tokio::sync::oneshot::Sender<()>>>,
     endpoint: Endpoint,
     cfg: NodeConfig,
     store: Mutex<Store>,
@@ -390,7 +416,7 @@ struct Inner {
     problems: Vec<String>,
 }
 
-/// A running Zima Connect peer.
+/// A running Leven Connect peer.
 #[derive(Clone)]
 pub struct Node {
     inner: Arc<Inner>,
@@ -398,7 +424,16 @@ pub struct Node {
 
 impl Node {
     /// Start the node: load/create identity, bind, begin accepting.
-    pub async fn start(mut cfg: NodeConfig) -> Result<Node> {
+    pub async fn start(cfg: NodeConfig) -> Result<Node> {
+        Self::start_with(cfg, false).await
+    }
+
+    /// Require an explicit decision before delivering incoming files, links and clipboard text.
+    pub async fn start_interactive(cfg: NodeConfig) -> Result<Node> {
+        Self::start_with(cfg, true).await
+    }
+
+    async fn start_with(mut cfg: NodeConfig, interactive: bool) -> Result<Node> {
         tokio::fs::create_dir_all(&cfg.data_dir).await?;
         // A name the user chose earlier wins over the default one.
         if let Ok(Some(n)) = safefile::read(&cfg.data_dir.join("device_name")) {
@@ -471,6 +506,9 @@ impl Node {
         let (events, _) = broadcast::channel(events::QUEUE);
         let node = Node {
             inner: Arc::new(Inner {
+                interactive,
+                decisions: Default::default(),
+                transfers: Default::default(),
                 endpoint,
                 cfg,
                 store: Mutex::new(store),
@@ -606,6 +644,9 @@ impl Node {
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(2)).await;
             loop {
+                if let Some(mb) = &node.inner.mailbox {
+                    mb.prune();
+                }
                 if node.is_joined() {
                     if let Err(e) = node.sync().await {
                         tracing::debug!("household sync failed: {e:#}");
@@ -684,7 +725,7 @@ impl Node {
             // Data may follow that nobody here can use.
             let _ = recv.stop(0u32.into());
             let message = format!(
-                "{} does not know this request. It needs a newer version of Zima Connect",
+                "{} does not know this request. It needs a newer version of Leven Connect",
                 self.device_name()
             );
             write_msg(&mut send, &Response::refuse(Code::UnknownRequest, message)).await?;
@@ -768,7 +809,9 @@ impl Node {
                 }
             }
             _ => {
-                let r = self.handle_device_request(&req, &mut recv, &remote).await?;
+                let r = self
+                    .handle_device_request(&req, &mut recv, &mut send, &remote)
+                    .await?;
                 let raw = About::of(&frame).is_some_and(|a| a.can("raw_files"));
                 let (r, piece) = answers::file_piece(&req, r, raw).await;
                 stream_after = piece;
@@ -843,7 +886,7 @@ fn decode_code<T: serde::de::DeserializeOwned>(s: &str, prefix: &str, what: &str
     let body = s
         .trim()
         .strip_prefix(prefix)
-        .ok_or_else(|| anyhow!("not a Zima Connect {what}"))?;
+        .ok_or_else(|| anyhow!("not a Leven Connect {what}"))?;
     let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(body)
         .map_err(|_| anyhow!("{what} is corrupted"))?;

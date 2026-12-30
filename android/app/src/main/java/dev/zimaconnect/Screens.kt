@@ -12,6 +12,8 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -146,7 +148,7 @@ fun qrBitmap(text: String, size: Int = 720): Bitmap {
 }
 
 private fun copyText(ctx: Context, text: String) {
-    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Zima Connect", text))
+    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Leven Connect", text))
 }
 
 internal fun queryName(ctx: Context, uri: Uri): String? =
@@ -157,15 +159,21 @@ internal fun queryName(ctx: Context, uri: Uri): String? =
 /** Copy a picked/shared content Uri into our cache so the Rust node can read it by path. */
 internal fun copyToCache(ctx: Context, uri: Uri): Pair<File, String> {
     val name = (queryName(ctx, uri) ?: "file").replace(Regex("[\\\\/:*?\"<>|]"), "_")
-    val dir = File(ctx.cacheDir, "outgoing").apply { mkdirs() }
-    val f = File(dir, name)
-    ctx.contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { i.copyTo(it) } }
-    return f to name
+    val dir = java.nio.file.Files.createTempDirectory(ctx.cacheDir.toPath(), "outgoing").toFile()
+    val f = File(dir, name.trimEnd('.', ' ').ifEmpty { "file" })
+    Sources.record(f, uri)
+    try {
+        requireNotNull(ctx.contentResolver.openInputStream(uri)).use { i -> f.outputStream().use { i.copyTo(it) } }
+        return f to f.name
+    } catch (e: Exception) {
+        Sources.release(f)
+        throw e
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun App(shared: List<Uri>, clearShared: () -> Unit) {
+fun App(shared: List<Uri>, sharedText: String?, clearShared: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
@@ -207,7 +215,7 @@ fun App(shared: List<Uri>, clearShared: () -> Unit) {
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
             TopAppBar(
-                title = { Text("Zima Connect", style = MaterialTheme.typography.titleLarge) },
+                title = { Text("Leven Connect", style = MaterialTheme.typography.titleLarge) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 actions = {
                     IconButton(onClick = { screen = Screen.Activity }) {
@@ -235,6 +243,7 @@ fun App(shared: List<Uri>, clearShared: () -> Unit) {
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
         UpdateBanner(::say)
+        TransferStrip()
         AppModel.ringingFrom?.let { from ->
             Card(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -263,7 +272,7 @@ fun App(shared: List<Uri>, clearShared: () -> Unit) {
                 Screen.Household -> HouseholdScreen(::say) { code, label -> invite = code to label }
                 Screen.Shelf -> ShelfScreen(::say)
                 Screen.Send -> SendPage(::say)
-                Screen.Activity -> ActivityScreen()
+                Screen.Activity -> ActivityScreen(::say)
                 Screen.Settings -> SettingsScreen(::say) { screen = Screen.Home }
             }
         }
@@ -274,9 +283,10 @@ fun App(shared: List<Uri>, clearShared: () -> Unit) {
     if (addOpen) AddDeviceDialog(onDismiss = { addOpen = false }, say = ::say)
     invite?.let { (code, label) -> InviteDialog(code, label) { invite = null } }
 
-    if (shared.isNotEmpty()) {
+    ShareHost(::say)
+    if (shared.isNotEmpty() || sharedText != null) {
         SharePicker(
-            uris = shared,
+            uris = shared, text = sharedText, scope = scope,
             onDone = clearShared,
             say = ::say,
         )
@@ -289,7 +299,7 @@ private fun BottomSwitch(sendSelected: Boolean, onHome: () -> Unit, onSend: () -
     @Composable
     fun Seg(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, click: () -> Unit) {
         Row(
-            Modifier.clip(CircleShape)
+            Modifier.clip(MaterialTheme.shapes.medium)
                 .background(if (on) MaterialTheme.colorScheme.surface else Color.Transparent)
                 .clickable(onClick = click)
                 .padding(horizontal = 18.dp, vertical = 10.dp),
@@ -304,12 +314,12 @@ private fun BottomSwitch(sendSelected: Boolean, onHome: () -> Unit, onSend: () -
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp)) {
+        Row(Modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp)) {
             Seg("Home", Icons.Outlined.Home, !sendSelected, onHome)
             Seg("Send", Icons.AutoMirrored.Outlined.Send, sendSelected, onSend)
         }
         Spacer(Modifier.weight(1f))
-        Button(onClick = onAdd) {
+        Button(onClick = onAdd, shape = MaterialTheme.shapes.medium) {
             Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Add device")
@@ -493,6 +503,8 @@ private fun SettingsScreen(say: (String) -> Unit, onLeft: () -> Unit) {
 
     LazyColumn(contentPadding = PaddingValues(16.dp)) {
         item {
+            PreferencesCard()
+            Spacer(Modifier.height(16.dp))
             UpdateCard(say)
             Spacer(Modifier.height(16.dp))
             SmsCard(say)
@@ -694,7 +706,7 @@ private fun AddDeviceDialog(onDismiss: () -> Unit, say: (String) -> Unit) {
                 when (tab) {
                     0 -> Column {
                         Text(
-                            "Open your Zima Connect server’s page (or ask the household owner for an invitation) and scan or paste the code.",
+                            "Open your Leven Connect server’s page (or ask the household owner for an invitation) and scan or paste the code.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -769,7 +781,7 @@ private fun InviteDialog(code: String, label: String, onDismiss: () -> Unit) {
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    "On the new device install Zima Connect, choose Add device → Join server and scan or paste this code. Works once, 24 hours.",
+                    "On the new device install Leven Connect, choose Add device → Join server and scan or paste this code. Works once, 24 hours.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -783,21 +795,21 @@ private fun InviteDialog(code: String, label: String, onDismiss: () -> Unit) {
 
 /** Files shared into the app from the gallery or file manager: pick who gets them. */
 @Composable
-private fun SharePicker(uris: List<Uri>, onDone: () -> Unit, say: (String) -> Unit) {
+internal fun SharePicker(uris: List<Uri>, text: String?, scope: kotlinx.coroutines.CoroutineScope, onDone: () -> Unit, say: (String) -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val targets = AppModel.contacts.filter { "files" in it.caps }
+    val targets = AppModel.contacts.filter { (if (text == null) "files" else "clipboard") in it.caps }
 
     AlertDialog(
         onDismissRequest = onDone,
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
-        title = { Text("Send ${if (uris.size == 1) "file" else "${uris.size} files"} to…") },
+        title = { Text("Send ${if (text != null) "text" else if (uris.size == 1) "file" else "${uris.size} files"} to…") },
         text = {
             if (targets.isEmpty()) {
-                Text("No device can receive files yet. Join a household first.")
+                Text("No compatible device yet. Pair a device first.")
             } else {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (text != null) Text(text.take(240), style = MaterialTheme.typography.bodySmall)
                     targets.forEach { c ->
                         Row(
                             Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable {
@@ -805,12 +817,13 @@ private fun SharePicker(uris: List<Uri>, onDone: () -> Unit, say: (String) -> Un
                                 scope.launch {
                                     var queued = false
                                     try {
+                                        if (text != null) queued = sendContent(c, text)
                                         for (u in uris) {
-                                            val (file, name) = copyToCache(ctx, u)
+                                            val (file, name) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { copyToCache(ctx, u) }
                                             try {
                                                 if (AppModel.sendFile(c, file, name) == Delivery.Queued) queued = true
                                             } finally {
-                                                file.delete()
+                                                Sources.release(file)
                                             }
                                         }
                                         say(if (queued) "Queued: ${c.name} will get it when it is back" else "Sent to ${c.name}")

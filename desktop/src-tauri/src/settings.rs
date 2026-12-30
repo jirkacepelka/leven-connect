@@ -7,7 +7,7 @@ use zima_connect_net::safefile;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
-    /// Closing the window keeps Zima Connect running in the tray so that files, clipboard and
+    /// Closing the window keeps Leven Connect running in the tray so that files, clipboard and
     /// "find my device" keep working.
     #[serde(default = "yes")]
     pub background: bool,
@@ -27,6 +27,8 @@ pub struct Settings {
     /// Other devices of yours may browse and copy files from this computer (read-only: Desktop, Documents, Downloads, Pictures, Music, Videos).
     #[serde(default)]
     pub share_files: bool,
+    #[serde(default)]
+    pub trusted_files: Vec<String>,
     // What to receive from other devices.
     #[serde(default = "yes")]
     pub clipboard_in: bool,
@@ -63,7 +65,7 @@ fn yes() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { background: true, autostart: true, allow_remote: false, localsend: true, quickshare: true, share_files: false, clipboard_in: true, links_in: true, clipboard_auto: false, links_auto: false, ring_in: true, notifications_in: true, phone_calls: true, sms: true, show_shelf: true, show_send: true, show_activity: true }
+        Self { trusted_files: vec![], background: true, autostart: true, allow_remote: false, localsend: true, quickshare: true, share_files: false, clipboard_in: true, links_in: true, clipboard_auto: false, links_auto: false, ring_in: true, notifications_in: true, phone_calls: true, sms: true, show_shelf: true, show_send: true, show_activity: true }
     }
 }
 

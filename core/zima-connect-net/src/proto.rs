@@ -142,6 +142,7 @@ const FEATURES: &[&str] = &[
     "raw_files",
     // The screen as a continuous stream ([`ScreenOp::Watch`]).
     "screen_stream",
+    "file_ready",
 ];
 
 /// What another device said about its version, see [`crate::Node::about`].
@@ -247,6 +248,10 @@ pub enum Request {
     },
     /// Followed by exactly `size` raw bytes on the same stream.
     File {
+        #[serde(default)]
+        ready: bool,
+        #[serde(default)]
+        preview: Option<String>,
         name: String,
         size: u64,
     },

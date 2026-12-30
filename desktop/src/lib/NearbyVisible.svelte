@@ -30,7 +30,7 @@
     {#if left !== null}
       Visible now, <span class="num">{shown}</span>. You always get asked first.
     {:else if allowed}
-      Hidden. Turn it on when somebody without Zima Connect wants to send you something.
+      Hidden. Turn it on when somebody without Leven Connect wants to send you something.
     {:else}
       Turn on LocalSend or Quick Share below to use this.
     {/if}

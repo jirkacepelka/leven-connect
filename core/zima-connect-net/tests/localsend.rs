@@ -197,6 +197,13 @@ async fn files_keep_their_neighbours_and_a_message_waits_for_yes() {
                 LsEvent::Incoming { session, .. } => {
                     let asked = bob.pending().unwrap();
                     assert!(!format!("{asked:?}").contains("secret"));
+                    if asked.message {
+                        assert_eq!(
+                            bob.message_preview(&session).as_deref(),
+                            Some("secret words")
+                        );
+                        assert!(bob.message_preview("another session").is_none());
+                    }
                     bob.decide(&session, true).unwrap();
                 }
                 LsEvent::Received { name, .. } => got.push(name),

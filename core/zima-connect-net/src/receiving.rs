@@ -46,7 +46,7 @@ impl Receiving {
         // Long names must still fit with the ending.
         let short: String = name.chars().take(60).collect();
         let part = dir.join(format!("{short}.zc-{mark:08x}.part"));
-        let file = File::create(&part)
+        let file = File::create_new(&part)
             .await
             .with_context(|| format!("could not write to {}", dir.display()))?;
         Ok(Self {
@@ -89,20 +89,48 @@ impl Receiving {
 }
 
 /// A name without anything that could lead out of the folder or that Windows refuses.
-fn clean(name: &str) -> String {
-    Path::new(name)
+pub(crate) fn clean(name: &str) -> String {
+    let mut cleaned: String = Path::new(name.rsplit(['/', '\\']).next().unwrap_or_default())
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("file")
         .chars()
         .map(|c| {
-            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+            if c.is_control()
+                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                || "<>:\"/\\|?*".contains(c)
+            {
                 '_'
             } else {
                 c
             }
         })
-        .collect()
+        .collect();
+    if cleaned.len() > 220 {
+        let mut end = 220;
+        while !cleaned.is_char_boundary(end) {
+            end -= 1;
+        }
+        cleaned.truncate(end);
+    }
+    let clean = cleaned.trim_end_matches([' ', '.']);
+    let base = clean
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase();
+    if clean.is_empty() {
+        return "file".into();
+    }
+    if matches!(base.as_str(), "CON" | "NUL" | "AUX" | "PRN")
+        || ((base.starts_with("COM") || base.starts_with("LPT"))
+            && base.len() == 4
+            && base.as_bytes()[3].is_ascii_digit())
+    {
+        return format!("_{clean}");
+    }
+    clean.into()
 }
 
 /// Reserve the first free of `name`, `name (1)`, … by creating it empty, so that two files
