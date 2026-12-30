@@ -1,145 +1,57 @@
 <script lang="ts">
-  import Icon from '$lib/Icon.svelte';
+  import { Battery, BatteryCharging, ChevronRight, MonitorPlay, Pin, PinOff } from 'lucide-svelte';
   import Mockup from '$lib/Mockup.svelte';
   import type { Contact } from '$lib/api';
   import { PLATFORM, hueFor, kindOf, ownerName } from '$lib/devices';
-
-  let { c, over = false, onopen }: { c: Contact; over?: boolean; onopen: () => void } = $props();
-
-  const hue = $derived(hueFor(c));
-  const charging = $derived(!!c.battery && c.battery[1]);
+  let { c, over = false, onopen, pinned, togglePin, mirror }: {
+    c: Contact; over?: boolean; onopen: () => void; pinned: boolean; togglePin: () => void; mirror: () => void;
+  } = $props();
 </script>
 
-<button class="dev" class:over class:offline={!c.online} data-device-id={c.id} style="--h:{hue}" onclick={onopen} aria-label="{c.name}, {c.online ? 'connected' : 'offline'}. Open.">
-  <div class="art"><Mockup kind={kindOf(c.platform, c.name)} platform={c.platform} {hue} online={c.online} battery={c.battery} size={132} fit="height" maxWidth={150} /></div>
-  <div class="info">
-    <div class="name">{c.name}</div>
-    <div class="owner"><span class="av">{(c.user_name ?? '·').slice(0, 1).toUpperCase()}</span>{ownerName(c)} <span class="sep">·</span> {PLATFORM[c.platform] ?? c.platform}</div>
-    <div class="state num">
-      <span class="dot" class:on={c.online}></span>{c.online ? `Connected${c.rtt_ms !== null ? `, ${c.rtt_ms} ms` : ''}` : 'Offline'}
-      {#if c.battery}
-        <span class="bat" class:charging title={charging ? 'Charging' : 'Battery'}>
-          <Icon name="battery" size={14} />{c.battery[0]} %{#if charging}<i class="zap">⚡</i>{/if}
-        </span>
-      {/if}
-    </div>
+<article class:over class:offline={!c.online} data-device-id={c.id}>
+  <button class="open-device" onclick={onopen} aria-label={'Open ' + c.name}>
+    <span class="art"><Mockup kind={kindOf(c.platform,c.name)} platform={c.platform} hue={hueFor(c)} online={c.online} battery={c.battery} size={80} fit="height" maxWidth={88} /></span>
+    <span class="description">
+      <strong title={c.name}>{c.name}</strong>
+      <span class="meta">{PLATFORM[c.platform] ?? c.platform} · {ownerName(c)}</span>
+      <span class="state" class:live={c.online}><i></i>{c.online?'Online':'Offline'}
+        {#if c.online && c.battery}<span class="battery">{#if c.battery[1]}<BatteryCharging size={16}/>{:else}<Battery size={16}/>{/if}{c.battery[0]}%</span>{/if}
+      </span>
+    </span>
+    <ChevronRight size={16}/>
+  </button>
+  <div class="tools">
+    {#if c.online && c.platform === 'android' && c.caps.includes('screen')}
+      <button onclick={mirror} title="Mirror screen" aria-label={'Mirror ' + c.name}><MonitorPlay size={16}/></button>
+    {/if}
+    <button class:pinned aria-pressed={pinned} title={pinned?'Unpin device':'Pin device'} aria-label={'Pin '+c.name} onclick={togglePin}>
+      {#if pinned}<PinOff size={15}/>{:else}<Pin size={15}/>{/if}
+    </button>
   </div>
-  {#if over}<div class="drop-hint">Drop to send to {c.name}</div>{/if}
-</button>
+  {#if over}<div class="drop">Send to {c.name}</div>{/if}
+</article>
 
 <style>
-  .dev {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    text-align: left;
-    width: 100%;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    align-items:center;
-    overflow:hidden;
-    border-radius: 8px;
-    transition: transform 160ms, box-shadow 160ms;
-  }
-  .dev {
-    padding: 14px 10px 16px;
-  }
-  .dev:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 0 0 1px var(--on), var(--shadow);
-  }
-  .dev.over {
-    box-shadow: 0 0 0 2px var(--hue);
-  }
-  .art {
-    display: grid;
-    place-items: center;
-    padding: 0;
-    height: 150px;
-  }
-  .offline .art {
-    opacity: 0.55;
-  }
-  .info {
-    max-width:100%;
-    padding: 10px 4px 0;
-    text-align: center;
-    justify-items: center;
-    display: grid;
-    gap: 3px;
-  }
-  .name {
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .owner,
-  .state {
-    color: var(--muted);
-    font-size: 13px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .sep {
-    opacity: 0.6;
-  }
-  .av {
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: hsl(var(--h) 55% 90%);
-    color: hsl(var(--h) 55% 28%);
-    display: inline-grid;
-    place-items: center;
-    font-size: 10px;
-    font-weight: 600;
-    flex: none;
-  }
-  @media (prefers-color-scheme: dark) {
-    .av {
-      background: hsl(var(--h) 35% 24%);
-      color: hsl(var(--h) 70% 85%);
-    }
-  }
-  .bat {
-    margin-left: 6px;
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    color: var(--text);
-  }
-  .zap {
-    font-style: normal;
-    animation: zap 1.4s ease-in-out infinite;
-  }
-  @keyframes zap {
-    0%,
-    100% {
-      opacity: 1;
-    }
-    50% {
-      opacity: 0.35;
-    }
-  }
-  .drop-hint {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--ground) 80%, transparent);
-    font-weight: 600;
-    text-align: center;
-    padding: 12px;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .zap {
-      animation: none;
-    }
-  }
+  article { position:relative; border-radius:14px; background:var(--surface); min-width:0; box-shadow:0 0 0 1px var(--rule); transition:box-shadow .16s }
+  article:hover,article.over { box-shadow:0 0 0 1.5px var(--on) }
+  .open-device { display:flex; text-align:left; align-items:center; gap:14px; width:100%; min-height:114px; padding:16px; border-radius:inherit }
+  .open-device :global(> svg) { color:var(--faint); margin-top:42px }
+  .art { width:90px; display:grid; place-items:center; flex:none }
+  .offline .art { opacity:.55 }
+  .description { flex:1; display:grid; min-width:0; gap:3px }
+  strong,.meta { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-right:34px }
+  strong { font-weight:500; font-size:16px; line-height:22px }
+  article:has(.tools button + button) strong { padding-right:62px }
+  .meta,.state,.battery { color:var(--muted); font-size:12px }
+  .state,.battery { display:flex; align-items:center; gap:6px; white-space:nowrap }
+  .state { margin-top:5px }
+  .state i { background:var(--faint); height:7px; width:7px; border-radius:50% }
+  .state.live { color:var(--hue) }
+  .live i { background:var(--on) }
+  .battery { margin-left:6px }
+  .tools { position:absolute; z-index:1; top:10px; right:10px; display:flex; gap:2px }
+  .tools button { color:var(--faint); width:30px; height:30px; display:grid; place-items:center; border-radius:8px }
+  .tools button:hover,.tools .pinned { color:var(--hue); background:var(--hue-pale) }
+  .drop { position:absolute; inset:0; border-radius:inherit; display:grid; place-items:center; background:var(--hue-pale); font-weight:500 }
+  @container (max-width:680px) { .art { width:72px; transform:scale(.8) } .open-device { gap:10px; padding:12px; min-height:104px } }
 </style>

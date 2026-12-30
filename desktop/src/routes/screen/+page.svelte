@@ -24,6 +24,7 @@
     background: var(--ground);
   }
   .msg {
+    position:fixed; bottom:12px; left:12px; right:12px; background:var(--surface); border-radius:8px; padding:10px;
     text-align: center;
     color: var(--muted);
     padding-bottom: 8px;

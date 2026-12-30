@@ -29,10 +29,14 @@ fn directory() -> anyhow::Result<PathBuf> {
 fn stage(data: DataPackageView) -> anyhow::Result<()> {
     let draft = if data.Contains(&Formats::StorageItems()?)? {
         let items = data.GetStorageItemsAsync()?.join()?;
-        anyhow::ensure!(items.Size()? == 1, "Share one file at a time");
-        let path = items.GetAt(0)?.Path()?.to_string();
-        anyhow::ensure!(std::path::Path::new(&path).is_file(), "Choose a local file");
-        serde_json::json!({"path": path})
+        let mut paths = Vec::new();
+        for index in 0..items.Size()? {
+            let path = items.GetAt(index)?.Path()?.to_string();
+            anyhow::ensure!(std::path::Path::new(&path).is_file(), "Choose local files, not folders");
+            paths.push(path);
+        }
+        anyhow::ensure!(!paths.is_empty(), "Choose at least one file");
+        serde_json::json!({"paths": paths})
     } else {
         let text = if data.Contains(&Formats::WebLink()?)? {
             data.GetWebLinkAsync()?.join()?.AbsoluteUri()?.to_string()

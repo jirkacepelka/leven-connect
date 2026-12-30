@@ -672,7 +672,7 @@ pub fn history_action(id: u64, resend: bool, app: AppHandle, state: State<'_, Sh
                 | "7z"
         )
     {
-        reveal_path(path.to_string_lossy().into_owned());
+        crate::reveal::show(&path)?;
         return Ok("Shown in folder for safety".into());
     }
     open::that_detached(path).map_err(|e| e.to_string())?;
@@ -859,16 +859,8 @@ pub fn stop_ring(state: State<'_, SharedState>) {
 
 /// Reveal a received file in the system file manager.
 #[tauri::command]
-pub fn reveal_path(path: String) {
-    #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("explorer").arg(format!("/select,{path}")).spawn();
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").args(["-R", &path]).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let dir = std::path::Path::new(&path).parent().map(|p| p.to_path_buf()).unwrap_or_default();
-        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
-    }
+pub fn reveal_path(path: String) -> Result<(), String> {
+    crate::reveal::show(std::path::Path::new(&path))
 }
 
 fn peer_name(state: &SharedState, id: &str) -> String {
@@ -890,5 +882,22 @@ mod tests {
     #[test]
     fn names_in_addresses() {
         assert_eq!(url_part("Můj PC #1"), "M%C5%AFj%20PC%20%231");
+    }
+}
+
+#[tauri::command]
+pub async fn guest_link(
+    state: State<'_, SharedState>,
+    action: String,
+    seconds: u64,
+) -> Result<Option<zima_connect_net::GuestLink>, String> {
+    match action.as_str() {
+        "start" => state.node.start_guest(seconds).await.map(Some).map_err(|e| e.to_string()),
+        "stop" => {
+            state.node.stop_guest().await;
+            Ok(None)
+        }
+        "status" => Ok(state.node.guest_status().await),
+        _ => Err("Invalid guest action".into()),
     }
 }

@@ -4,6 +4,7 @@
 mod commands;
 mod files;
 mod offers;
+mod reveal;
 #[cfg(target_os = "linux")]
 mod portal;
 mod remote;
@@ -12,6 +13,8 @@ mod state;
 mod updater;
 #[cfg(windows)]
 mod windows_share;
+#[cfg(any(windows, test))]
+mod send_to;
 
 #[tauri::command]
 fn packaged_windows() -> bool {
@@ -24,7 +27,11 @@ fn packaged_windows() -> bool {
 #[tauri::command]
 fn take_system_shares() -> Vec<serde_json::Value> {
     #[cfg(windows)]
-    { windows_share::take() }
+    {
+        let mut drafts = send_to::take();
+        drafts.extend(windows_share::take());
+        drafts
+    }
     #[cfg(not(windows))]
     { Vec::new() }
 }
@@ -75,11 +82,16 @@ fn missed<T>(app: &tauri::AppHandle, state: &AppState, next: Next<T>) {
 
 fn main() {
     #[cfg(windows)]
-    windows_share::activate();
+    {
+        send_to::enqueue(std::env::args());
+        windows_share::activate();
+    }
     let mut builder = tauri::Builder::default();
     // One copy per computer (the tray copy is reused). Several copies on purpose: ZC_DATA_DIR.
     if std::env::var_os("ZC_DATA_DIR").is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            #[cfg(windows)]
+            send_to::enqueue(_args);
             show_main(app);
             let _ = app.emit("system-share", ());
         }));
@@ -108,7 +120,7 @@ fn main() {
                 download_dir,
                 device_name: device_name(),
                 platform: std::env::consts::OS.to_string(),
-                internet: true,
+                internet: std::env::var("ZC_OFFLINE").as_deref() != Ok("1"),
                 hub: None,
             };
             let first_run = !settings::path(&cfg.data_dir).exists();
@@ -409,6 +421,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            commands::guest_link,
             commands::rename_device,
             commands::set_my_color,
             commands::sms_threads,

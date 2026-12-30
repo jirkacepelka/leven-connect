@@ -1,5 +1,5 @@
 # Windows 11 preview package. Build the Tauri release binary first.
-param([version]$Version = '0.6.1.1')
+param([version]$Version = '0.7.0.1')
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot\..\src-tauri"
 $target = Join-Path $root 'target\release'

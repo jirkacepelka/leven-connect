@@ -66,7 +66,7 @@
     try {
       const path = await api.shelfGet(i.id);
       say(`Saved ${i.name} in your Leven Connect folder`);
-      api.reveal(path);
+      await api.reveal(path);
     } catch (e) {
       say(errText(e), true);
     }

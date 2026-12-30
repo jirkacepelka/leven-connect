@@ -1,15 +1,38 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Icon from '$lib/Icon.svelte';
+  import { Pin, Maximize, Minimize } from 'lucide-svelte';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
   import { api, errText, type ScreenPicture } from '$lib/api';
 
   let { peerId, name, say }: { peerId: string; name: string; say: (t: string, err?: boolean) => void } = $props();
 
   let problem = $state('');
   let control = $state(false);
+  let fullscreen = $state(false);
+  let onTop = $state(false);
+  let viewOnly = $state(true);
+  async function toggleFull() {
+    try {
+      await getCurrentWindow().setFullscreen(!fullscreen);
+      fullscreen = !fullscreen;
+    } catch (e) { say(errText(e), true); }
+  }
+  async function togglePin() {
+    try {
+      await getCurrentWindow().setAlwaysOnTop(!onTop);
+      onTop = !onTop;
+    } catch (e) { say(errText(e), true); }
+  }
+  function key(e: KeyboardEvent) {
+    if (e.key === 'F11' || (fullscreen && e.key === 'Escape')) {
+      e.preventDefault();
+      toggleFull();
+    }
+  }
   let ratio = $state(9 / 19.5);
   let canvas: HTMLCanvasElement | undefined = $state();
   let fps = $state(0);
+  let received = $state(false);
   let waiting = $state(false);
 
   // H.264 from the phone, decoded by the system (WebCodecs) and drawn at once.
@@ -38,6 +61,7 @@
           }
           f.close();
           shown++;
+          received = true;
         },
         error: (e) => {
           problem = 'Could not play the video: ' + e.message;
@@ -96,6 +120,7 @@
   });
 
   async function send(op: Parameters<typeof api.screenOp>[1]) {
+    if (!control || viewOnly) return;
     try {
       await api.screenOp(peerId, op);
     } catch (e) {
@@ -103,14 +128,14 @@
     }
   }
 
-  // Click = tap, press and hold = long press, drag = swipe.
+  // Click = a tap, press and hold = long press, drag = swipe.
   let down: { x: number; y: number; t: number } | null = null;
   const at = (e: PointerEvent) => {
     const r = canvas!.getBoundingClientRect();
     return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
   };
   function pdown(e: PointerEvent) {
-    if (e.button !== 0) return;
+    if (!control || viewOnly || e.button !== 0) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     down = { ...at(e), t: performance.now() };
   }
@@ -131,63 +156,48 @@
   }
 </script>
 
-<div class="wrap">
-  {#if problem && !fps}
-    <div class="note"><Icon name="alert" size={18} /> {problem}</div>
-  {:else}
+<svelte:window onkeydown={key}/>
+<div class="wrap" class:fullscreen>
+  <div class="toolbar">
+    <button class="tool" aria-pressed={onTop} onclick={togglePin} title="Keep on top" aria-label="Keep on top"><Pin size={16}/></button>
+    {#if control}
+      <button class="tool" aria-pressed={!viewOnly} onclick={()=>viewOnly=!viewOnly}>{viewOnly ? 'Enable input' : 'Disable input'}</button>
+    {:else}
+      <span class="sub">View only</span>
+    {/if}
+    <span class="sub num fps">{fps} fps</span>
+    <button class="tool" onclick={toggleFull} title="Full screen (F11)" aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}>
+      {#if fullscreen}<Minimize size={17}/>{:else}<Maximize size={17}/>{/if}
+    </button>
+  </div>
+  <div class="stage">
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <canvas bind:this={canvas} aria-label="Screen of {name}" class:live={control} style="aspect-ratio:{ratio}" onpointerdown={pdown} onpointerup={pup} onwheel={wheel}></canvas>
-    {#if problem}<div class="note small">{problem}</div>{/if}
+    <canvas bind:this={canvas} aria-label="Screen of {name}" class:live={control && !viewOnly} style="--ratio:{ratio}" onpointerdown={pdown} onpointerup={pup} onpointercancel={()=>down=null} onwheel={wheel}></canvas>
+    {#if problem || waiting || !received}
+      <div class="note">{problem || (waiting ? 'Allow screen sharing on your phone…' : 'Connecting…')}</div>
+    {/if}
+  </div>
+  {#if control && !viewOnly && !fullscreen}
     <div class="keys">
-      <button class="btn btn-secondary" disabled={!control} onclick={() => send({ op: 'key', name: 'back' })}>Back</button>
-      <button class="btn btn-secondary" disabled={!control} onclick={() => send({ op: 'key', name: 'home' })}>Home</button>
-      <button class="btn btn-secondary" disabled={!control} onclick={() => send({ op: 'key', name: 'recents' })}>Recent apps</button>
-      <button class="btn btn-secondary" disabled={!control} onclick={() => send({ op: 'key', name: 'notifications' })}>Notifications</button>
-      <span class="sub num fps">{fps} fps</span>
+      {#each (['back','home','recents','notifications'] as const) as action}
+        <button class="tool" onclick={()=>send({op:'key',name:action})}>{action}</button>
+      {/each}
     </div>
-    {#if !control}<div class="sub">Viewing only. To touch it from here, turn on Leven Connect in the phone's Accessibility settings.</div>{/if}
   {/if}
 </div>
 
 <style>
-  .wrap {
-    display: grid;
-    justify-items: center;
-    gap: 12px;
-    padding: 12px;
-  }
-  canvas {
-    height: calc(100vh - 110px);
-    max-width: 100%;
-    border-radius: var(--radius-card);
-    background: var(--raised);
-    box-shadow: 0 0 0 1px var(--border), 0 12px 32px -16px rgb(0 0 0 / 0.5);
-    user-select: none;
-    touch-action: none;
-  }
-  canvas.live {
-    cursor: pointer;
-  }
-  .note {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 28px 10px;
-    color: var(--muted);
-    text-align: center;
-  }
-  .note.small {
-    padding: 0;
-    font-size: 13px;
-  }
-  .keys {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    justify-content: center;
-    align-items: center;
-  }
-  .fps {
-    margin-left: 6px;
-  }
+  .wrap { height:100vh; display:flex; flex-direction:column; gap:8px; padding:8px; overflow:hidden }
+  .stage { flex:1; min-height:0; position:relative; container-type:size; display:grid; place-items:center; background:#0b100f; border-radius:12px; overflow:hidden }
+  canvas { width:min(100cqw, calc(100cqh * var(--ratio))); height:auto; aspect-ratio:var(--ratio); user-select:none; touch-action:none }
+  canvas.live { cursor:pointer }
+  .toolbar,.keys { display:flex; flex-wrap:wrap; gap:4px; align-items:center; justify-content:space-between }
+  .tool { border-radius:8px; display:grid; place-items:center; padding:6px 9px; font-size:12px; text-transform:capitalize; min-height:34px }
+  .tool:hover,.tool[aria-pressed=true] { color:var(--hue); background:var(--hue-pale) }
+  .note { position:absolute; max-width:90%; padding:10px 16px; border-radius:10px; text-align:center; color:white; background:#111c }
+  .fullscreen { padding:0; background:black }
+  .fullscreen .stage { border-radius:0 }
+  .fullscreen .toolbar { position:absolute; z-index:2; top:0; right:0; padding:6px; border-radius:0 0 0 12px; background:var(--surface); opacity:0; transition:opacity .15s }
+  .fullscreen .toolbar:hover,.fullscreen .toolbar:focus-within { opacity:1 }
+  .fps { font-size:11px; margin-inline:5px }
 </style>

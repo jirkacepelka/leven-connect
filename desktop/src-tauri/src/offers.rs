@@ -47,7 +47,9 @@ impl Offers {
 
 pub fn arrived(app: &AppHandle, state: &SharedState, id: u64, from: &str, from_name: String, share: Share) {
     let own = state.node.contacts().iter().any(|c| c.id == from && c.mine);
-    let how = {
+    let how = if from.starts_with("guest-") {
+        Handling::Ask
+    } else {
         let s = state.settings.lock().unwrap();
         match &share {
             Share::File { .. } => handling(true, s.trusted_files.iter().any(|d| d == from), true),

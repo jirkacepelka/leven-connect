@@ -81,6 +81,23 @@ jobs:
       - name: Build
         run: cd desktop && npx tauri build
 
+      - name: Package Windows Share for testing
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $base = ($env:VERSION -replace '^v','').Split('-')[0]
+          $revision = [int]$env:GITHUB_RUN_NUMBER
+          ./desktop/windows/package.ps1 -Version "$base.$revision"
+          New-Item -ItemType Directory -Path share-preview | Out-Null
+          Copy-Item desktop/src-tauri/target/release/*.msix, desktop/windows/SendTo-Preview.ps1, desktop/windows/README.md -Destination share-preview
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: windows-share-preview
+          path: share-preview/*
+          if-no-files-found: error
+
       - name: Collect
         run: |
           mkdir -p dist
@@ -245,5 +262,13 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/*
+          # The unsigned MSIX remains a separate internal test artifact.
+          files: |
+            artifacts/*.exe
+            artifacts/*.msi
+            artifacts/*.AppImage
+            artifacts/*.deb
+            artifacts/*.rpm
+            artifacts/*.apk
+            artifacts/zima-connect-hub-linux-x86_64
           body_path: notes.md

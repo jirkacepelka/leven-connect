@@ -8,11 +8,16 @@
   import Dialog from '$lib/Dialog.svelte';
   import AddDevice from '$lib/AddDevice.svelte';
   import DeviceView from '$lib/DeviceView.svelte';
+  import GuestLink from '$lib/GuestLink.svelte';
   import Home from '$lib/Home.svelte';
   import PhoneOverlay from '$lib/PhoneOverlay.svelte';
   import MessagesView from '$lib/MessagesView.svelte';
   import { recheckLine, wirePhone } from '$lib/phone.svelte';
-  import { loadPrefs } from '$lib/prefs.svelte';
+  import { Search, LayoutGrid, History, Archive, Users } from 'lucide-svelte';
+  import ActivityList from '$lib/ActivityList.svelte';
+  import QuickFind from '$lib/QuickFind.svelte';
+  import ShelfGrid from '$lib/ShelfGrid.svelte';
+  import { on, loadPrefs } from '$lib/prefs.svelte';
   import SettingsView from '$lib/SettingsView.svelte';
   import HouseholdView from '$lib/HouseholdView.svelte';
   import UpdateDialog from '$lib/UpdateDialog.svelte';
@@ -20,7 +25,7 @@
   import { api, errText, type Activity, type Contact, type Household, type LsIncoming, type LsPeer, type Offer, type UpdateInfo } from '$lib/api';
   import { size } from '$lib/devices';
 
-  type View = 'home' | 'device' | 'messages' | 'activity' | 'people' | 'settings';
+  type View = 'shelf' | 'home' | 'device' | 'messages' | 'activity' | 'people' | 'settings';
 
   let identity = $state<{ id: string; name: string; platform: string } | null>(null);
   let contacts = $state<Contact[]>([]);
@@ -40,7 +45,7 @@
   let audio: AudioContext | null = null;
   let beepTimer: ReturnType<typeof setInterval> | null = null;
 
-  let addOpen = $state<null | 'server' | 'show' | 'enter'>(null);
+  let addOpen = $state<null | 'options' | 'server' | 'show' | 'enter'>(null);
   let invite = $state<{ code: string; label: string } | null>(null);
   let inviteCopied = $state(false);
   let leaving = $state(false);
@@ -88,7 +93,15 @@
     (a.title + ' ' + a.detail + ' ' + (a.path ?? '')).toLowerCase().includes(query.toLowerCase().trim())
   ));
   async function systemShares() {
-    try { drafts.push(...await api.systemShares()); } catch (e) { say(errText(e), true); }
+    try {
+      for (const draft of await api.systemShares()) {
+        if (draft.error) say(draft.error, true);
+        else drafts.push(draft);
+      }
+    } catch (e) { say(errText(e), true); }
+  }
+  async function reveal(path: string) {
+    try { await api.reveal(path); } catch (e) { say(errText(e), true); }
   }
   async function useActivity(a: Activity, resend = false) {
     try {
@@ -97,6 +110,8 @@
     } catch (e) { say(errText(e), true); }
   }
 
+  let guestOpen = $state(false);
+  let guestTime = $state('');
   let offers = $state<Offer[]>([]);
   const loadOffers = () => api.offers().then((o) => (offers = o)).catch(() => {});
   async function acceptOffer(o: Offer) {
@@ -134,14 +149,20 @@
     return el?.closest<HTMLElement>('[data-device-id]')?.dataset.deviceId ?? null;
   }
 
-  // Files dropped on the Send or Shelf button of Home: Home opens it and puts them there.
-  let homeDrop = $state<{ panel: 'send' | 'shelf'; paths: string[]; n: number } | null>(null);
-  let dropCount = 0;
+  let searchOpen = $state(false);
+  let draftDrop: ((paths: string[]) => void) | null = null;
+  const addDevice = () => { addOpen = 'options'; };
+  const send = (draft: Draft) => { drafts.push(draft); };
+  function shortcuts(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k') return;
+    e.preventDefault();
+    if (searchOpen || !document.querySelector('[aria-modal=true]')) searchOpen = !searchOpen;
+  }
 
   const selected = $derived(contacts.find((c) => c.id === selectedId) ?? contacts[0] ?? null);
   const groups = $derived.by(() => {
     const mine = contacts.filter((c) => c.mine);
-    const direct = contacts.filter((c) => c.direct);
+    const direct = contacts.filter((c) => c.direct && !c.mine);
     const byUser = new Map<string, Contact[]>();
     for (const c of contacts.filter((c) => !c.mine && !c.direct)) {
       const k = c.user_name ?? 'Others';
@@ -247,10 +268,8 @@
 
   async function dropped(paths: string[], target: string | null) {
     if (!paths.length) return;
-    if (target?.startsWith('panel:')) {
-      homeDrop = { panel: target.slice(6) as 'send' | 'shelf', paths, n: ++dropCount };
-      return;
-    }
+    if (draftDrop) return draftDrop(paths);
+    if (target === 'panel:send') return send({ paths });
     // Dropped on a device card: send right away.
     if (target) {
       const c = contacts.find((x) => x.id === target);
@@ -267,7 +286,8 @@
       return;
     }
     if (dropHandler) return dropHandler(paths);
-    say('Drop files on the shelf, or open a device first.', true);
+    if (on('show_send')) send({ paths });
+    else say('Open a device to send files.', true);
   }
 
   // -- find my device ---------------------------------------------------------
@@ -377,23 +397,14 @@
   }
 
   const icon = (p: string) => (p === 'android' || p === 'ios' ? 'phone' : p === 'server' ? 'server' : 'laptop');
-  function ago(ts: number) {
-    const s = Math.max(0, Math.round((now - ts) / 1000));
-    if (s < 45) return 'just now';
-    const m = Math.round(s / 60);
-    if (m < 60) return `${m} min ago`;
-    const h = Math.round(m / 60);
-    if (h < 24) return `${h} h ago`;
-    return new Date(ts).toLocaleDateString();
-  }
-  const activityIcon = (k: string) =>
-    ({ clipboard: 'clipboard', file: 'file', ring: 'bell', notification: 'bell', pair: 'link', link: 'globe', shelf: 'shelf', sms: 'clipboard', call: 'call' } as Record<string, string>)[k] ?? 'activity';
-
   const go = (v: View, id?: string) => {
     view = v;
+    document.querySelector('.main')?.scrollTo(0,0);
     if (id) selectedId = id;
   };
 </script>
+
+<svelte:window onkeydown={shortcuts} />
 
 <div class="app" class:collapsed>
   <aside class="side" class:collapsed aria-label="Navigation">
@@ -403,28 +414,29 @@
     </div>
 
     <nav class="nav">
-      <button class="item" aria-current={view === 'home' ? 'page' : undefined} onclick={() => go('home')}><Icon name="home" size={16} /><span class="lbl">Home</span></button>
-      {#each groups as g (g.label)}
+      <button class="item find" onclick={() => searchOpen = true} aria-label="Quick search" title="Quick search (Ctrl+K)"><Search size={16}/><span class="lbl">Search</span><kbd>Ctrl K</kbd></button>
+      <button class="item" aria-label="Devices" aria-current={view==='home' ? 'page':undefined} onclick={() => go('home')}><LayoutGrid size={18}/><span class="lbl">Devices</span></button>
+      <button class="item" aria-label="Activity" aria-current={view==='activity' ? 'page':undefined} onclick={() => go('activity')}><History size={18}/><span class="lbl">Activity</span></button>
+      {#if household && on('show_shelf')}
+        <button class="item" aria-label="Shelf" aria-current={view==='shelf' ? 'page':undefined} onclick={() => go('shelf')}><Archive size={18}/><span class="lbl">Shelf</span></button>
+      {/if}
+      {#if household}
+        <button class="item" aria-label="People" aria-current={view==='people' ? 'page':undefined} onclick={() => go('people')}><Users size={18}/><span class="lbl">People</span></button>
+      {/if}
+      {#each groups as g}
         <div class="group">{g.label}</div>
         {#each g.items as p (p.id)}
-          <button class="item" aria-current={view === 'device' && selected?.id === p.id ? 'page' : undefined} onclick={() => go('device', p.id)}>
-            <Icon name={icon(p.platform)} size={16} />
-            <span class="lbl">{p.name}</span>
-            <span class="dot" class:on={p.online} title={p.online ? 'Connected' : 'Offline'}></span>
+          <button class="item" aria-label={p.name} title={p.name} aria-current={view==='device' && selected?.id===p.id ? 'page':undefined} onclick={() => go('device', p.id)}>
+            <Icon name={icon(p.platform)} size={17} /><span class="lbl">{p.name}</span>
+            <span class="dot" class:on={p.online} title={p.online ? 'Online':'Offline'}></span>
           </button>
         {/each}
       {/each}
-      <button class="item add" onclick={() => (addOpen = household ? 'show' : 'server')}><Icon name="plus" size={16} /><span class="lbl">Add device</span></button>
-
-      <div class="group">Together</div>
-      <button class="item" aria-current={view === 'activity' ? 'page' : undefined} onclick={() => go('activity')}><Icon name="activity" size={16} /><span class="lbl">Activity</span></button>
-      {#if household}
-        <button class="item" aria-current={view === 'people' ? 'page' : undefined} onclick={() => go('people')}><Icon name="users" size={16} /><span class="lbl">People</span></button>
-      {/if}
     </nav>
 
+    <button class="item plans" aria-label="Connection options" onclick={addDevice}><Icon name="server" size={17}/><span class="lbl">Connection options</span></button>
     <button class="fold" onclick={toggleSide} aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} title={collapsed ? 'Expand' : 'Collapse'}><Icon name="sidebar" size={16} /></button>
-    <button class="me" aria-current={view === 'settings' ? 'page' : undefined} onclick={() => go('settings')}>
+    <button class="me" aria-label="Settings" aria-current={view === 'settings' ? 'page' : undefined} onclick={() => go('settings')}>
       <Icon name="settings" size={16} />
       <span class="who"><b>{identity?.name ?? '…'}</b><span>This computer{household ? ` · ${household.info.me.name}` : ''}</span></span>
     </button>
@@ -443,12 +455,15 @@
       {#if !loaded}
         <div class="center"><div class="spinner"></div></div>
       {:else if view === 'settings'}
-        <SettingsView {contacts} name={identity?.name ?? ''} {household} {say} onRenamed={(n) => identity && (identity = { ...identity, name: n })} onAddDevice={() => (addOpen = household ? 'show' : 'server')} onLeave={() => (leaving = true)} onCheckUpdate={() => checkUpdate(true)} />
+        <SettingsView {contacts} name={identity?.name ?? ''} {household} {say} onRenamed={(n) => identity && (identity = { ...identity, name: n })} onAddDevice={addDevice} onLeave={() => (leaving = true)} onCheckUpdate={() => checkUpdate(true)} />
+      {:else if view === 'shelf' && household}
+        <div class="title-row"><div><h1>Your shelf</h1><div class="finding">Files here are visible to the server administrator.</div></div></div>
+        {#if !drafts.length}<ShelfGrid {household} {dragging} {say} onlistenDrop={(h)=>dropHandler=h}/>{/if}
       {:else if view === 'home'}
-        <Home {useActivity} {contacts} {household} {activities} {nearby} {dragging} {overId} {now} drop={homeDrop} {say} onOpenDevice={(id) => go('device', id)} onAdd={() => (addOpen = household ? 'show' : 'server')} onShowActivity={() => go('activity')} onlistenDrop={(h) => (dropHandler = h)} onReveal={(p) => api.reveal(p)} onRefresh={refresh} />
+        <Home {guestTime} onGuest={() => guestOpen = true} {useActivity} {contacts} {send} {activities} {dragging} {overId} {now} {say} onOpenDevice={(id) => go("device",id)} onAdd={addDevice} onShowActivity={() => go("activity")} onReveal={reveal} />
       {:else if view === 'activity'}
         <div class="title-row"><div><h1>Activity</h1><div class="finding">What was sent and received on this computer.</div></div></div>
-        <section class="card">
+        <section>
           <div class="history-tools">
             <input type="search" class="field grow" placeholder="Search history" aria-label="Search history" bind:value={query} />
             <select class="field" aria-label="Filter history" bind:value={category}>
@@ -457,19 +472,7 @@
               <option value="notification">Notifications</option>
             </select>
           </div>
-          {#each filtered as a (a.id)}
-            <div class="row">
-              <Icon name={a.ok ? activityIcon(a.kind) : 'alert'} size={18} />
-              <button class="grow history-item" disabled={!a.path && !a.can_copy} onclick={() => useActivity(a)}>
-                <span class="name">{a.title}</span><span class="sub">{a.detail}</span>
-              </button>
-              {#if a.path || a.can_copy}<button class="link" onclick={() => useActivity(a,true)}>Send again</button>{/if}
-              {#if a.path}<button class="link" onclick={() => api.reveal(a.path!)}>Show</button>{/if}
-              <span class="sub num">{ago(a.ts)}</span>
-            </div>
-          {:else}
-            <div class="empty-line" style="border-top:0">No matching activity.</div>
-          {/each}
+          <ActivityList items={filtered} {now} {useActivity} onReveal={reveal} empty={activities.length ? "No matching activity." : "Your transfers will appear here."}/>
         </section>
       {:else if view === 'people' && household}
         <HouseholdView {household} myDeviceId={identity?.id ?? ''} {say} onchange={refresh} oninvite={(code, label) => (invite = { code, label })} />
@@ -489,7 +492,7 @@
                 : 'Join your Leven Connect server once and your devices find each other automatically. No account, no domain, no open port.'}
             </p>
             <div class="hero-actions">
-              <button class="btn btn-primary" onclick={() => (addOpen = household ? 'show' : 'server')}>{household ? 'Add device' : 'Join server'}</button>
+              <button class="btn btn-primary" onclick={addDevice}>{household ? 'Add device' : 'Join server'}</button>
               {#if !household}<button class="btn btn-secondary" onclick={() => (addOpen = 'show')}>Pair directly</button>{/if}
             </div>
           </div>
@@ -499,13 +502,18 @@
   </main>
 </div>
 
+{#if searchOpen}
+  <QuickFind {activities} {contacts} {useActivity} open={go} add={addDevice} send={()=>send({})} onclose={()=>searchOpen=false}/>
+{/if}
+
 {#if drafts.length && loaded}
   {#key drafts[0]}
-    <SendPanel initial={drafts[0]} {contacts} {nearby} {dragging} {say} {refresh} onlistenDrop={(h) => (dropHandler = h)} onclose={() => drafts.shift()} />
+    <SendPanel initial={drafts[0]} {contacts} {nearby} {dragging} {say} {refresh} onlistenDrop={(h) => (draftDrop = h)} onclose={() => drafts.shift()} />
   {/key}
 {/if}
 <Transfers {refresh} />
 
+<GuestLink bind:open={guestOpen} bind:timer={guestTime} {say} />
 {#if offers.length}
   {@const o = offers[0]}
   {#key o.id}
@@ -521,7 +529,7 @@
         {/if}
       </div>
       <div class="actions">
-        <span class="sub grow">Local Connect{offers.length > 1 ? ' · ' + offers.length + ' waiting' : ''}</span>
+        <span class="sub grow">{o.from_name.startsWith('Guest · ') ? 'Guest link' : 'Local Connect'}{offers.length > 1 ? ' · ' + offers.length + ' waiting' : ''}</span>
         <button class="btn btn-secondary" onclick={() => dismissOffer(o)}>Decline</button>
         <button class="btn btn-primary" onclick={() => acceptOffer(o)}>{o.type === 'file' ? 'Accept' : 'Copy'}</button>
       </div>
@@ -619,7 +627,7 @@
   }
   .app {
     display: grid;
-    grid-template-columns: 208px minmax(0, 1fr);
+    grid-template-columns: clamp(200px,20vw,242px) minmax(0, 1fr);
     transition: grid-template-columns 260ms cubic-bezier(.3,0,.1,1);
     height: 100vh;
     background: var(--ground);
@@ -732,7 +740,7 @@
     color: var(--text);
   }
   .item[aria-current='page'] {
-    background: var(--active);
+    background: var(--hue-pale);
     color: var(--hue);
     font-weight: 500;
   }
@@ -743,9 +751,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .item.add {
-    margin-top: 4px;
-  }
+
   .me {
     display: flex;
     align-items: center;
@@ -788,7 +794,7 @@
     outline-color: var(--hue);
   }
   .content {
-    max-width: 880px;
+    max-width: 1000px;
     margin: 0 auto;
   }
   .center {
@@ -899,7 +905,18 @@
     z-index: 90;
   }
   .toast.error {
-    background: var(--negative);
+    background: #8e2018;
     color: #fff;
   }
+  .find { background:var(--surface); box-shadow:inset 0 0 0 1px var(--rule); min-height:36px; margin:4px 0 16px; font-size:13px }
+  kbd { font:11px var(--font); background:var(--raised); border-radius:4px; padding:2px 6px }
+  .side.collapsed kbd,.side.collapsed .dot { display:none }
+  .side { background:color-mix(in srgb,var(--sidebar) 70%,var(--surface)); }
+  .plans { font-size:13px }
+  .nav .item { font-size:13px; min-height:40px; padding-inline:12px }
+  .group { padding:24px 12px 8px; color:var(--faint); font-weight:500; font-size:11px; letter-spacing:.045em }
+  .fold { order:3; margin-top:10px }
+  .me { background:var(--surface); box-shadow:0 0 0 1px var(--rule) }
+  .who { min-width:0 }
+  .who b { max-width:100% }
 </style>

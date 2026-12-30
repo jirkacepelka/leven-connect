@@ -266,3 +266,6 @@ impl DropBox {
         reply(201, "File received.")
     }
 }
+
+#[cfg(test)]
+mod tests;
