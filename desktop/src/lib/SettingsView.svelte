@@ -240,6 +240,21 @@
   {/if}
 </section>
 
+{#if typeof navigator !== 'undefined' && navigator.userAgent.includes('Windows')}
+<section class="card" aria-label="Explorer integration">
+  <div class="card-head"><h2>Windows sharing</h2></div>
+  <div class="row">
+    <Icon name="send" size={18} />
+    <div class="grow">
+      <div class="name">{packaged ? 'Share → Leven Connect' : 'Send to → Leven Connect'}</div>
+      <div class="sub">{packaged
+        ? 'Select files in Explorer and choose Share. Confirm the recipient in the app.'
+        : 'Right-click files in Explorer, then choose Show more options → Send to. The separate Share panel requires the Windows Share package.'}</div>
+    </div>
+  </div>
+</section>
+{/if}
+
 <section class="card" aria-labelledby="h-ver">
   <div class="card-head"><h2 id="h-ver">Updates</h2></div>
   <div class="row">

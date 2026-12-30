@@ -1,0 +1,16 @@
+{
+  "direct": {
+    "title": "Pair directly",
+    "detail": "Connect two devices with a QR code. Both devices need to be online."
+  },
+  "selfHosted": {
+    "title": "Use your own server",
+    "detail": "Join a household with an invitation. Share a shelf and deliver files while a device is offline."
+  },
+  "managed": {
+    "title": "Leven Cloud",
+    "detail": "A private server for your household, managed by Leven.",
+    "monthlyUsd": 3,
+    "status": "planned"
+  }
+}

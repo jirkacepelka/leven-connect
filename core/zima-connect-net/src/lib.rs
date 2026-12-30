@@ -15,6 +15,7 @@ mod answers;
 mod contacts;
 mod delivered;
 mod events;
+mod guest;
 mod household;
 mod hub;
 mod joined;
@@ -31,6 +32,7 @@ mod screen;
 mod seal;
 mod serving;
 mod shares;
+pub use guest::GuestLink;
 mod shelf;
 pub use shares::Share;
 use shares::{Progress, Transfer};
@@ -380,6 +382,7 @@ struct Who {
 
 struct Inner {
     interactive: bool,
+    guest: tokio::sync::Mutex<Option<guest::Session>>,
     decisions: Mutex<HashMap<u64, tokio::sync::oneshot::Sender<bool>>>,
     transfers: Mutex<HashMap<u64, tokio::sync::oneshot::Sender<()>>>,
     endpoint: Endpoint,
@@ -507,6 +510,7 @@ impl Node {
         let node = Node {
             inner: Arc::new(Inner {
                 interactive,
+                guest: Default::default(),
                 decisions: Default::default(),
                 transfers: Default::default(),
                 endpoint,

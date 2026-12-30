@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "screen",
+  "description": "Allow only phone mirror windows to enter full screen and stay above other windows.",
+  "windows": ["screen-*"],
+  "permissions": ["core:window:allow-set-fullscreen", "core:window:allow-set-always-on-top"]
+}

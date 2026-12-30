@@ -31,7 +31,7 @@ The library is not on crates.io and its Rust interface may still change between 
 tag:
 
 ```toml
-zima-connect-net = { git = "https://github.com/jirkacepelka/zima-connect", tag = "v0.6.0" }
+zima-connect-net = { git = "https://github.com/jirkacepelka/leven-connect", tag = "v0.6.0" }
 ```
 
 What travels between devices is stable: newer versions keep talking to older ones, see

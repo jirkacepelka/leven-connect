@@ -40,7 +40,7 @@
     try {
       const where = await api.filesSave(peerId, join(e.name));
       say(`Copied ${e.name} to your Downloads`);
-      api.reveal(where);
+      await api.reveal(where);
     } catch (err) {
       say(errText(err), true);
     } finally {

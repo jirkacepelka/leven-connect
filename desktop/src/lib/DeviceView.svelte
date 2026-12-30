@@ -83,36 +83,25 @@
   }
 
   const hue = $derived(hueFor(c));
-  const live: Cap[] = ['ring', 'remote', 'status', 'calls'];
+  const live: Cap[] = ['ring', 'remote', 'status', 'calls', 'screen'];
   const can = (cap: Cap) => c.caps.includes(cap) && (c.online || (!c.direct && !live.includes(cap)));
   const why = (cap: Cap) =>
     !c.caps.includes(cap) ? `Not allowed for ${c.user_name ?? 'this device'} by your household rules` : !can(cap) ? 'Device is not reachable right now' : '';
   // Anything can be sent when at least one of files, text or links is allowed.
   const canSend = $derived(can('files') || can('clipboard'));
 
-  // What you copied appears as something to send, once.
-  let seenClip = '';
-  async function peekClipboard() {
+  async function pasteText() {
     if (!can('clipboard')) return;
     try {
-      const t = (await api.clipboardText()).trim();
-      if (t && t !== seenClip) {
-        seenClip = t;
-        addText(t);
-      }
-    } catch {
-      /* nothing readable */
-    }
+      const text = await api.clipboardText();
+      if (text?.trim()) addText(text);
+      else say('No text on your clipboard', true);
+    } catch (e) { say(errText(e), true); }
   }
 
   onMount(() => {
     onlistenDrop(addPaths);
-    peekClipboard();
-    window.addEventListener('focus', peekClipboard);
-    return () => {
-      onlistenDrop(null);
-      window.removeEventListener('focus', peekClipboard);
-    };
+    return () => onlistenDrop(null);
   });
 
   async function addPaths(paths: string[]) {
@@ -151,7 +140,7 @@
   }
   function onPaste(e: ClipboardEvent) {
     const t = e.clipboardData?.getData('text');
-    if (t && document.activeElement?.tagName !== 'INPUT') {
+    if (t && !document.querySelector('[aria-modal=true]') && !document.activeElement?.matches('input,textarea')) {
       e.preventDefault();
       addText(t);
     }
@@ -220,8 +209,8 @@
     <div class="dropzone" class:over={dragging}>
       <Icon name="upload" size={22} />
       <b>Drop files here to send them to {c.name}</b>
-      <span class="sub">Text or a link you copied shows up here by itself. Nothing is sent until you press Send.</span>
-      <div class="btns"><button class="btn btn-secondary" disabled={!can('files')} onclick={chooseFiles}>Choose files…</button></div>
+      <span class="sub">Choose files or paste text. Review the draft before sending.</span>
+      <div class="btns"><button class="btn btn-secondary" disabled={!can('files')} onclick={chooseFiles}>Choose files…</button><button class="btn btn-secondary" disabled={!can("clipboard")} onclick={pasteText}>Paste text</button></div>
     </div>
   {:else}
     <ul class="staged" aria-label="Ready to send">
@@ -268,7 +257,7 @@
   {#if c.platform === 'android'}
     <div class="row slim">
       <Icon name="phone" size={18} />
-      <div class="grow"><div class="name">Phone screen</div><div class="sub">{can('screen') ? 'See it here and use it with your mouse' : why('screen')}</div></div>
+      <div class="grow"><div class="name">Phone screen</div><div class="sub">{can('screen') ? 'View full screen or pin above other windows' : why('screen')}</div></div>
       <button class="btn btn-secondary" disabled={!can('screen')} onclick={() => api.openScreen(c.id, c.name).catch((e) => say(errText(e), true))}>Open</button>
     </div>
   {/if}

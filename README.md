@@ -9,7 +9,7 @@ library that distributions and other apps can build on. See
 
 ## How it works
 
-Devices talk **directly to each other**, encrypted end to end. There is no account and no port to
+Paired devices talk **directly to each other**, encrypted end to end. There is no account and no port to
 open. Each device has its own key; the path is found automatically: the home network first, a direct
 connection over the internet when both sides allow it, otherwise a relay that passes on encrypted
 data it cannot read.
@@ -21,6 +21,23 @@ The server adds:
 - an encrypted offline queue (10 minutes by default for notifications, 48 hours for files and clipboard text),
 - a personal shelf for files (**not** encrypted: whoever manages the server can read it),
 - optionally your own relay, when the server has a public address.
+
+## Receive without pairing
+
+Choose **Receive via QR** on desktop or **Receive via guest link** on Android. Choose a duration
+(5, 10, 30 or 60 minutes), then **Create link**. Share the link or let your guest scan the QR
+with their camera. The guest uses a browser on the same private network. Keep the receiver running.
+Choose **Hide** to leave the link open or **Stop link** to close it and cancel outstanding requests.
+
+Each submission needs approval. **Accept** saves a file with a unique name. **Copy** copies text or
+a link. Guests cannot browse files, read history or join your household. Each upload is limited to
+one file up to 64 MiB or 16 KiB of text. Finish the upload before the countdown ends.
+
+Guest links use unencrypted local HTTP. Only use them on a trusted network. For sensitive material,
+use paired transfers. A VPN, client isolation or a firewall can prevent local access. A guest link
+uses the current private IPv4 address. Create another link after changing networks.
+
+Read about [planned managed hosting](docs/hosting.md). Direct pairing and self-hosting stay available.
 
 ## What it does
 
@@ -62,12 +79,13 @@ viewer and offers a Downloads shortcut. Content grants can expire when the sourc
 History lives in memory (100 desktop items, 50 Android items). Clipboard contents can be sensitive.
 
 Android accepts shared files, plain text and web links. For the Windows 11 Share menu, use
-the [MSIX preview](desktop/windows/README.md). The regular standalone installer supports drag
-and drop and sending from the clipboard.
+the [MSIX preview](desktop/windows/README.md). The EXE and MSI installers add **Send to → Leven Connect** in Explorer.
+Select one or more files, then review the draft before sending.
 
 The interface uses the [Leven design tokens](https://github.com/Leven-OS/design/tree/7b2c8cfafa2073d4004335dcad8aa033d20f7fc2)
-and Sora (SIL OFL). Existing package IDs, storage keys, protocol identifiers, repository URLs and
-update channels remain compatible with earlier installations.
+and Sora (SIL OFL). Existing package IDs, storage keys and protocol identifiers are unchanged.
+If an earlier version refuses the renamed repository’s download URL, install the update manually
+from [Releases](https://github.com/jirkacepelka/leven-connect/releases).
 
 ## Parts
 
@@ -84,7 +102,7 @@ What travels between devices is described in [docs/protocol.md](docs/protocol.md
 
 ## Installing
 
-Apps are in [Releases](https://github.com/jirkacepelka/zima-connect/releases).
+Apps are in [Releases](https://github.com/jirkacepelka/leven-connect/releases).
 
 ### Server
 

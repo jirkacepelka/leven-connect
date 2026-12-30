@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 
-const LATEST: &str = "https://api.github.com/repos/jirkacepelka/zima-connect/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/jirkacepelka/leven-connect/releases/latest";
 
 #[derive(Deserialize)]
 struct Asset {
@@ -116,7 +116,7 @@ fn checksum(info: &UpdateInfo) -> Result<&str, String> {
 /// Download `info.url` into a temp file, reporting progress, and verify its checksum.
 async fn download(app: &AppHandle, info: &UpdateInfo) -> Result<PathBuf, String> {
     use futures_util::StreamExt;
-    if !info.url.starts_with("https://github.com/jirkacepelka/zima-connect/") {
+    if !info.url.starts_with("https://github.com/jirkacepelka/leven-connect/") {
         return Err("unexpected download address".into());
     }
     let want = checksum(info)?;
@@ -205,7 +205,7 @@ mod tests {
             notes: String::new(),
             size: 1,
             name: "x".into(),
-            url: "https://github.com/jirkacepelka/zima-connect/x".into(),
+            url: "https://github.com/jirkacepelka/leven-connect/x".into(),
             sha256: sha256.map(str::to_string),
             can_install: true,
             page: String::new(),

@@ -1,246 +1,167 @@
 <script lang="ts">
-  import { tick } from 'svelte';
-  import Icon from '$lib/Icon.svelte';
-  import ShelfGrid from '$lib/ShelfGrid.svelte';
-  import SendPanel from '$lib/SendPanel.svelte';
-  import Dialog from '$lib/Dialog.svelte';
+  import { QrCode, Plus, FolderOpen, ClipboardPaste, ArrowRight } from 'lucide-svelte';
+  import ActivityList from '$lib/ActivityList.svelte';
+  import { api, errText, type Draft } from '$lib/api';
   import { on } from '$lib/prefs.svelte';
   import DeviceCard from '$lib/DeviceCard.svelte';
-  import type { Activity, Contact, Household, LsPeer } from '$lib/api';
+  import type { Activity, Contact } from '$lib/api';
 
   let {
     contacts,
-    household,
     activities,
-    nearby,
-    dragging,
-    overId,
-    now,
-    drop = null,
-    say,
-    onOpenDevice,
+    dragging, overId, now, send, say,
+    onGuest, guestTime, onOpenDevice,
     onAdd,
     onShowActivity,
-    onlistenDrop,
     useActivity,
     onReveal,
-    onRefresh
   }: {
     contacts: Contact[];
-    household: Household | null;
     activities: Activity[];
-    nearby: LsPeer[];
-    dragging: boolean;
-    overId: string | null;
-    now: number;
-    /** Files dropped on the Send or Shelf button: open it and put them there. */
-    drop?: { panel: 'send' | 'shelf'; paths: string[]; n: number } | null;
+    dragging: boolean; overId: string | null; now: number; send: (draft: Draft) => void;
     say: (t: string, err?: boolean) => void;
+    onGuest: () => void; guestTime: string;
     onOpenDevice: (id: string) => void;
     onAdd: () => void;
     onShowActivity: () => void;
-    onlistenDrop: (h: ((paths: string[]) => void) | null) => void;
     useActivity: (a: Activity, resend?: boolean) => void;
     onReveal: (path: string) => void;
-    onRefresh: () => void;
   } = $props();
-
-  // Shelf and Send open as popups.
-  let panel = $state<'shelf' | 'send' | null>(null);
-  let handler: ((paths: string[]) => void) | null = null;
-  const listen = (h: ((paths: string[]) => void) | null) => {
-    handler = h;
-    onlistenDrop(h);
-  };
-  let lastDrop = 0;
-  $effect(() => {
-    if (!drop || drop.n === lastDrop) return;
-    lastDrop = drop.n;
-    const { panel: p, paths } = drop;
-    panel = p;
-    tick().then(() => handler?.(paths));
-  });
 
   // Filter the devices: everything, mine, online, or one person's.
   let filter = $state('all');
   const people = $derived([...new Set(contacts.filter((c) => !c.mine && c.user_name).map((c) => c.user_name!))]);
   const shown = $derived(
     contacts.filter((c) =>
-      filter === 'all' ? true : filter === 'mine' ? c.mine : filter === 'online' ? c.online : c.user_name === filter
+      filter === 'all' ? true : filter === 'mine' ? c.mine : filter === 'online' ? c.online : 'person:' + c.user_name === filter
     )
   );
   const online = $derived(contacts.filter((c) => c.online).length);
-  const away = $derived(contacts.filter((c) => !c.online).map((c) => c.name));
 
-  function ago(ts: number) {
-    const s = Math.max(0, Math.round((now - ts) / 1000));
-    if (s < 45) return 'just now';
-    const m = Math.round(s / 60);
-    if (m < 60) return `${m} min ago`;
-    const h = Math.round(m / 60);
-    if (h < 24) return `${h} h ago`;
-    return new Date(ts).toLocaleDateString();
+
+  let pins = $state<string[]>([]);
+  try {
+    const saved = JSON.parse(localStorage.getItem('leven-pins') ?? '[]');
+    if (Array.isArray(saved)) pins = saved.filter(x => typeof x === 'string');
+  } catch { /* Storage is optional. */ }
+  function togglePin(id: string) {
+    pins = pins.includes(id) ? pins.filter(x => x !== id) : [id, ...pins];
+    try { localStorage.setItem('leven-pins', JSON.stringify(pins)); } catch { say('Pinned for this session only'); }
   }
-  const activityIcon = (k: string) =>
-    ({ clipboard: 'clipboard', file: 'file', ring: 'bell', notification: 'bell', pair: 'link', link: 'globe', shelf: 'shelf', sms: 'clipboard', call: 'call' } as Record<string, string>)[k] ?? 'activity';
+  const rank = (c: Contact) => (pins.includes(c.id) ? 2 : 0) + Number(c.online);
+  const ordered = $derived([...shown].sort((a,b) => rank(b) - rank(a)));
+  let expanded = $state(false);
+  async function pick() {
+    try {
+      const paths = await api.pickFiles();
+      if (paths.length) send({paths});
+    } catch (e) { say(errText(e), true); }
+  }
 </script>
 
-<div class="title-row">
-  <div>
-    <h1>Home</h1>
-    <div class="finding num">
-      {#if !contacts.length}Local Connect{:else if !away.length}{contacts.length === 1 ? 'Your device is' : `All ${contacts.length} devices are`} connected{:else}{online} of {contacts.length} devices online · {away.slice(0, 2).join(', ')}{away.length > 2 ? ` and ${away.length - 2} more` : ''} offline{/if}
+<div class="workspace">
+  <header>
+    <div><h1>{contacts.length ? 'Devices' : 'Welcome to Leven Connect'}</h1>
+      {#if contacts.length}<span class="status">{online} of {contacts.length} online</span>{/if}
     </div>
-  </div>
-  <div class="actions">
-    {#if on('show_shelf')}<button class="btn btn-secondary" data-drop-panel="shelf" class:over={dragging && overId === 'panel:shelf'} onclick={() => (panel = 'shelf')}><Icon name="shelf" size={15} /> Shelf</button>{/if}
-    {#if on('show_send')}<button class="btn btn-primary" data-drop-panel="send" class:over={dragging && overId === 'panel:send'} onclick={() => (panel = 'send')}><Icon name="upload" size={15} /> Send</button>{/if}
-    {#if contacts.length}<button class="btn btn-secondary" onclick={onAdd}><Icon name="plus" size={15} /> Add device</button>{/if}
-  </div>
+    <div class="actions">
+      <button class="btn" class:btn-secondary={!guestTime} class:btn-primary={!!guestTime} onclick={onGuest}><QrCode size={16}/> {guestTime ? 'Guest link · ' + guestTime : 'Receive via QR'}</button>
+      {#if contacts.length}<button class="btn btn-secondary" onclick={onAdd}><Plus size={16}/> Add device</button>{/if}
+    </div>
+  </header>
+
+  {#if on('show_send') || !contacts.length}
+    <section class="send-zone" data-drop-panel={on('show_send') ? 'send' : undefined} class:over={dragging && overId === 'panel:send'}>
+      <div class="copy">
+        {#if !contacts.length}
+          <h2>Connect your first device</h2>
+          <p>Pair a phone or computer using a QR code or an invitation.</p>
+          <button class="btn btn-primary" onclick={onAdd}><Plus size={16}/> Add device</button>
+          {#if on('show_send')}<button class="btn subtle" onclick={() => send({})}>Send nearby</button>{/if}
+        {:else}
+          <h2>{dragging ? 'Drop here to choose a recipient' : 'Quick send'}</h2>
+          <p>Drop files here or choose what to send.</p>
+          <button class="btn btn-primary" onclick={pick}><FolderOpen size={16}/> Choose files</button>
+          <button class="btn subtle" onclick={() => send({})}><ClipboardPaste size={16}/> Text or link</button>
+        {/if}
+      </div>
+      <svg class="flight" viewBox="0 0 310 150" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="wing" x1="0" x2=".8" y1="0" y2="1"><stop stop-color="#f6fff9"/><stop offset="1" stop-color="#9bdfbe"/></linearGradient>
+          <linearGradient id="fold" x1=".2" y1=".9" x2=".9" y2=".2"><stop stop-color="#12825a"/><stop offset="1" stop-color="#46c98a"/></linearGradient>
+        </defs>
+        <circle cx="207" cy="94" r="115" fill="#6cc99a" opacity=".12"/>
+        <circle cx="207" cy="94" r="89" stroke="#50a87d" opacity=".28"/>
+        <path d="M3 120C53 149 130 134 107 99C88 70 52 117 117 111Q142 108 163 87" stroke="currentColor" opacity=".65" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 7"/>
+        <path d="M111 48L270 20L179 95L155 60Z" fill="url(#wing)"/>
+        <path d="M155 60L270 20L163 107Z" fill="#0c6140"/>
+        <path d="M163 107L176 71L270 20Z" fill="#45ad7e"/>
+        <path d="M176 71L270 20L218 128Z" fill="url(#fold)"/>
+        <path d="M111 48L270 20L176 71L218 128" stroke="#d4fbe4" stroke-linejoin="round"/>
+        <path d="M279 98h14m-7-7v14M86 29h10m-5-5v10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </section>
+  {/if}
+
+  {#if contacts.length}
+    <section>
+      <div class="heading">
+        <h2>Your devices</h2>
+        {#if contacts.length > 1}
+          <select aria-label="Filter devices" bind:value={filter} onchange={() => expanded=false}>
+            <option value="all">All devices</option>
+            <option value="mine">My devices</option>
+            <option value="online">Online</option>
+            {#each people as person}<option value={'person:' + person}>{person}</option>{/each}
+          </select>
+        {/if}
+      </div>
+      <div class="grid">
+        {#each ordered.slice(0,expanded ? ordered.length : 4) as c (c.id)}
+          <DeviceCard {c} pinned={pins.includes(c.id)} togglePin={()=>togglePin(c.id)}
+            mirror={()=>api.openScreen(c.id,c.name).catch(e=>say(errText(e),true))}
+            over={dragging && overId===c.id} onopen={()=>onOpenDevice(c.id)}/>
+        {:else}
+          <button class="link" onclick={()=>filter='all'}>No matches · Reset filter</button>
+        {/each}
+      </div>
+      {#if ordered.length > 4}
+        <button class="more" onclick={() => expanded=!expanded}>{expanded ? 'Show fewer' : 'View all ' + ordered.length + ' devices'}</button>
+      {/if}
+    </section>
+  {/if}
+
+  {#if on('show_activity') && (contacts.length || activities.length)}
+    <section>
+      <div class="heading"><h2>Recent activity</h2><button class="more" onclick={onShowActivity}>View all <ArrowRight size={14}/></button></div>
+      <ActivityList items={activities.slice(0,4)} {now} {useActivity} {onReveal} empty="Your transfers will appear here."/>
+    </section>
+  {/if}
 </div>
 
-{#if panel === 'shelf'}
-  <Dialog wide title="Your shelf" onclose={() => (panel = null)}>
-    <ShelfGrid {household} {dragging} {say} onlistenDrop={listen} />
-    <div class="actions"><button class="btn btn-secondary" onclick={() => (panel = null)}>Close</button></div>
-  </Dialog>
-{:else if panel === 'send'}
-  <SendPanel {contacts} {nearby} {dragging} {say} refresh={onRefresh} onlistenDrop={listen} onclose={() => (panel = null)} />
-{/if}
-
-<section aria-labelledby="h-dev" class="block">
-  <div class="head">
-    <h2 id="h-dev">Devices</h2>
-    {#if contacts.length > 1}
-      <div class="chips" role="group" aria-label="Filter devices">
-        <button class="chip" class:on={filter === 'all'} aria-pressed={filter === 'all'} onclick={() => (filter = 'all')}>All</button>
-        <button class="chip" class:on={filter === 'mine'} aria-pressed={filter === 'mine'} onclick={() => (filter = 'mine')}>Mine</button>
-        {#each people as p}
-          <button class="chip" class:on={filter === p} aria-pressed={filter === p} onclick={() => (filter = p)}>{p}</button>
-        {/each}
-        <button class="chip" class:on={filter === 'online'} aria-pressed={filter === 'online'} onclick={() => (filter = 'online')}>Online</button>
-      </div>
-    {/if}
-  </div>
-  {#if contacts.length === 0}
-    <div class="first-pair">
-      <svg viewBox="0 0 196 104" width="196" height="104" fill="none" aria-hidden="true">
-        <g stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
-          <rect x="18" y="16" width="102" height="68" rx="7" fill="var(--surface)"/>
-          <path d="M7 84h124l-5 7H12z" fill="var(--surface)"/>
-          <path d="M49 42v16q0 6 6 6h16" stroke-width="4"/><circle cx="49" cy="42" r="4" fill="currentColor"/><circle cx="71" cy="64" r="4" fill="currentColor"/>
-          <rect x="143" y="29" width="41" height="67" rx="7" fill="var(--surface)"/>
-          <path d="M159 36h9m-8 53h7"/>
-          <path d="M85 54h72" stroke-dasharray="2 7"/>
-          <circle cx="120" cy="54" r="13" fill="var(--primary)" stroke="var(--primary)"/>
-          <path d="M114 51h12l-3-3m3 9h-12l3 3" stroke="#fff" stroke-width="1.6"/>
-        </g>
-      </svg>
-      <div>
-        <h2>Connect your first device</h2>
-        <p>{household ? 'Use an invitation to add a phone or computer.' : 'Pair directly with a code or join your household server.'}</p>
-        <button class="btn btn-primary" onclick={onAdd}><Icon name="plus" size={16}/> Add device</button>
-      </div>
-    </div>
-  {:else}
-    <div class="devgrid">
-      {#each shown as c (c.id)}
-        <DeviceCard {c} over={dragging && overId === c.id} onopen={() => onOpenDevice(c.id)} />
-      {:else}
-        <div class="sub">No devices match this filter.</div>
-      {/each}
-    </div>
-    {#if dragging}<div class="sub hint">Drop files on a device to send them right away.</div>{/if}
-  {/if}
-</section>
-
-{#if on('show_activity')}
-<section aria-labelledby="h-act" class="block">
-  <div class="head">
-    <h2 id="h-act">Activity</h2>
-    {#if activities.length > 0}<button class="link" onclick={onShowActivity}>Show all</button>{/if}
-  </div>
-  <div class="list">
-    {#each activities.slice(0, 6) as a, n (a.id)}
-      <div class="row" class:first={n === 0}>
-        <Icon name={a.ok ? activityIcon(a.kind) : 'alert'} size={18} />
-        <button class="grow history-item" disabled={!a.path && !a.can_copy} onclick={() => useActivity(a)}>
-          <span class="name">{a.title}</span><span class="sub">{a.detail}</span>
-        </button>
-        {#if a.path || a.can_copy}<button class="link" onclick={() => useActivity(a,true)}>Send again</button>{/if}
-        {#if a.path}<button class="link" onclick={() => onReveal(a.path!)}>Show</button>{/if}
-        <span class="sub num">{ago(a.ts)}</span>
-      </div>
-    {:else}
-      <div class="empty-line" style="border-top:0;padding-left:0">Nothing yet. Things you send and receive show up here.</div>
-    {/each}
-  </div>
-</section>
-{/if}
-
 <style>
-  .block {
-    margin-bottom: 32px;
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    margin-bottom: 16px;
-    flex-wrap: wrap;
-  }
-  .first-pair { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:32px; border-radius:8px; background:var(--hue-pale); padding:32px 24px; }
-  .first-pair svg { color:var(--hue); }
-  .first-pair p { margin:8px 0 16px; max-width:320px; color:var(--muted); }
-  .head h2, .first-pair h2 {
-    margin: 0;
-    font-size: 18px;
-    font-weight: 500;
-  }
-  .list {
-    background:var(--surface); border:1px solid var(--rule); border-radius:8px; padding:0 16px;
-  }
-  .list :global(.row) {
-    padding-left: 0;
-    padding-right: 0;
-  }
-  .list :global(.row.first) {
-    border-top: 0;
-  }
-  .head .link {
-    margin-left: auto;
-  }
-  .chips {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-    margin-left: auto;
-  }
-  .chip {
-    height: 32px;
-    padding: 0 11px;
-    border-radius: 8px;
-    box-shadow: inset 0 0 0 1px var(--control);
-    background: var(--surface);
-    font-size: 13px;
-  }
-  .chip.on {
-    background: var(--primary);
-    color: var(--primary-ink);
-    box-shadow: none;
-  }
-  .devgrid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-    gap: 14px;
-  }
-  .actions :global(.btn.over) {
-    box-shadow: 0 0 0 2px var(--hue);
-  }
-  .hint {
-    margin-top: 8px;
-  }
-  .row.first {
-    border-top: 0;
-  }
+  .workspace { container-type:inline-size; display:grid; gap:24px; grid-template-columns:minmax(0,1fr) }
+  header,.heading,header div,.more { display:flex; align-items:center; gap:12px }
+  header,.heading { justify-content:space-between }
+  header,.actions { flex-wrap:wrap }
+  h1,h2,p { margin:0 }
+  h1 { font-size:27px; line-height:36px; letter-spacing:-.04em; font-weight:500 }
+  h2 { font-size:17px; line-height:24px; font-weight:500; letter-spacing:-.025em }
+  .status { color:var(--muted); font-size:13px }
+  .heading { margin-bottom:12px; min-height:32px }
+  .send-zone { position:relative; border-radius:16px; overflow:hidden; background:linear-gradient(112deg,color-mix(in srgb,var(--hue-pale) 65%,var(--surface)),var(--hue-pale)); color:var(--hue); min-height:148px; display:flex; align-items:center }
+  .send-zone.over { outline:2px dashed var(--on); outline-offset:-4px }
+  .copy { padding:20px 24px; z-index:1; position:relative; max-width:64% }
+  .send-zone h2 { font-size:21px; line-height:28px; color:var(--text) }
+  p { color:var(--muted); font-size:13px; padding:4px 0 16px }
+  .subtle { background:var(--surface); color:var(--text); margin-left:6px }
+  .subtle:hover { box-shadow:inset 0 0 0 1px var(--on) }
+  .flight { position:absolute; right:0; height:100%; width:40%; pointer-events:none }
+  .grid { display:grid; gap:12px; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .more,select { color:var(--hue); font-size:13px; font-weight:500; background:transparent; padding:6px 0; cursor:pointer; border:0 }
+  .more { gap:6px }
+  .more:hover { text-decoration:underline }
+  option { color:var(--text); background:var(--surface) }
+  @container (max-width:640px) { .grid { grid-template-columns:1fr } .copy { padding:18px; max-width:76% } .flight { width:32% } }
+  @container (max-width:495px) { .flight,.status { display:none } .copy { max-width:100% } .subtle { margin:6px 0 0 } }
 </style>

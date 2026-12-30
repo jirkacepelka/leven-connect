@@ -1,6 +1,6 @@
 ## Install
 
-- **Windows:** run the `.exe` installer (or the `.msi`).
+- **Windows:** run the `.exe` installer (or the `.msi`). Use **Show more options → Send to → Leven Connect** in Explorer. The Windows 11 Share panel requires the separate MSIX preview.
 - **Linux:** `.deb` (Debian/Ubuntu), `.rpm` (Fedora) or the portable `.AppImage`.
 - **Android:** install the `.apk` (allow installs from this source when asked).
 - **Updates:** the apps check for new versions and update themselves. The server updates from its dashboard (Update and restart).

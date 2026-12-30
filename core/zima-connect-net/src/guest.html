@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Send with Leven Connect</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f7f4;color:#14251e;font:16px/1.5 system-ui,sans-serif}
+main{width:min(100%,480px);margin:6vh auto;padding:24px}b{color:#08724b}h1{letter-spacing:-.05em;line-height:1.1;margin:24px 0 10px}
+p,small{color:#465f54}form{background:white;border:1px solid #d5e5dd;border-radius:22px;padding:20px;margin-top:24px}
+button,input,textarea{width:100%;font:inherit;border:1px solid #ceded6;border-radius:12px;padding:12px;background:white;color:inherit}
+button{font-weight:600;cursor:pointer}button:disabled{opacity:.6}button[aria-pressed=true]{color:#056740;background:#ddf6e8;border-color:#76b493}
+nav{display:flex;gap:8px;margin-bottom:16px}textarea{resize:vertical}button[type=submit]{background:#08724b;color:white;margin-top:16px}
+output{display:block;color:#17553c;margin:12px 0}small{display:block;margin:12px 0 0}
+label{position:relative;display:grid;place-items:center;gap:6px;min-height:110px;text-align:center;padding:12px;border:1px dashed #7fa998;border-radius:12px;background:#f6faf8;color:#086642;overflow-wrap:anywhere}
+label input{position:absolute;inset:0;opacity:0;height:100%;cursor:pointer}label:focus-within{outline:2px solid #08724b;outline-offset:3px}
+[hidden]{display:none!important}
+</style>
+<main><b>Leven Connect</b><h1>Send to a device</h1>
+<p>Stay on the same Wi-Fi. The recipient reviews each request.</p>
+<form><nav><button type="button" aria-pressed="true">File</button><button type="button" aria-pressed="false">Text or link</button></nav>
+<label><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11H3V8ZM12 10v6m-3-3h6"/></svg><strong>Choose a file</strong><input type="file" aria-label="Choose a file"></label><textarea hidden rows="5" aria-label="Text or link" placeholder="Type or paste here"></textarea>
+<small>One file at a time · Up to 64 MiB</small>
+<button type="submit">Send request</button></form>
+<output role="status"></output><small>This temporary link uses unencrypted local HTTP. Only use it on a trusted network.</small></main>
+<script>
+const [fileTab,textTab,send]=document.querySelectorAll('button'),file=document.querySelector('input'),text=document.querySelector('textarea'),
+statusLine=document.querySelector('output'),hint=document.querySelector('small'),key=location.hash.slice(1)
+if(!/^[a-zA-Z0-9_-]{43}$/.test(key)){send.disabled=true;statusLine.textContent='Open the full link or scan the QR code again.'}
+const fileName=document.querySelector('label strong')
+file.onchange=()=>{fileName.textContent=file.files[0]?.name||'Choose a file';statusLine.textContent=''}
+function mode(isText){
+ file.parentElement.hidden=isText
+ file.hidden=isText;text.hidden=!isText
+ fileTab.setAttribute('aria-pressed',String(!isText));textTab.setAttribute('aria-pressed',String(isText))
+ statusLine.textContent='';hint.textContent=isText?'Up to 16 KiB':'One file at a time · Up to 64 MiB'
+}
+fileTab.onclick=()=>mode(false);textTab.onclick=()=>mode(true)
+document.querySelector('form').onsubmit=async e=>{
+ e.preventDefault()
+ if(send.disabled)return
+ const body=file.hidden?text.value:file.files[0],headers={Authorization:'Bearer '+key}
+ if(file.hidden){
+  if(!body.trim())return statusLine.textContent='Enter text or a link.'
+  if(new Blob([body]).size>16384)return statusLine.textContent='Text exceeds 16 KiB.'
+ }else{
+  if(!body)return statusLine.textContent='Choose a file first.'
+  if(body.size>67108864)return statusLine.textContent='File exceeds 64 MiB.'
+  headers['X-File-Name']=btoa(String.fromCharCode(...new TextEncoder().encode(body.name))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
+ }
+ send.disabled=fileTab.disabled=textTab.disabled=file.disabled=text.disabled=true
+ statusLine.textContent='Waiting for the recipient… Keep this page open.'
+ try{
+  const res=await fetch(file.hidden?'/text':'/file',{method:'POST',headers,body,redirect:'error',credentials:'omit'})
+  statusLine.textContent=await res.text()
+  if(res.ok){if(file.hidden)text.value='';else {file.value='';fileName.textContent='Choose a file'}}
+ }catch{statusLine.textContent='Could not confirm delivery. Check the Wi-Fi and ask if the link is still open.'}
+ finally{send.disabled=fileTab.disabled=textTab.disabled=file.disabled=text.disabled=false}
+}
+</script></html>

@@ -45,33 +45,21 @@
   const destName = $derived(dest.kind === 'ls' ? dest.peer?.alias : dest.contact?.name);
   const readyCount = $derived(staged.filter((s) => s.state === 'ready' || s.state === 'failed').length);
 
-  // What you copied appears as something to send, once.
-  let seenClip = '';
-  async function peekClipboard() {
+  let note = $state('');
+  async function paste() {
     try {
-      const t = (await api.clipboardText()).trim();
-      if (t && t !== seenClip) {
-        seenClip = t;
-        addText(t);
-      }
-    } catch {
-      /* nothing readable */
-    }
+      const t = await api.clipboardText();
+      if (t?.trim()) note = t;
+      else say('No text on your clipboard', true);
+    } catch (e) { say(errText(e), true); }
   }
 
   onMount(() => {
     onlistenDrop(addPaths);
     api.nearbyLook().catch(() => {});
-    if (initial?.path) addPaths([initial.path]).catch((e) => say(errText(e), true));
+    if (initial?.paths || initial?.path) addPaths(initial.paths ?? [initial.path!]).catch((e) => say(errText(e), true));
     else if (initial?.value) addText(initial.value);
-    else {
-      peekClipboard();
-      window.addEventListener('focus', peekClipboard);
-    }
-    return () => {
-      onlistenDrop(null);
-      window.removeEventListener('focus', peekClipboard);
-    };
+    return () => onlistenDrop(null);
   });
 
   // Keep the choice valid when devices come and go.
@@ -80,8 +68,10 @@
   });
 
   async function addPaths(paths: string[]) {
+    if (sending) return;
+    if (note.trim()) { addText(note); note = ""; }
     const infos = await api.statPaths(paths);
-    if (paths.length && !infos.length) say("File moved or deleted", true);
+    if (paths.length !== infos.length) say("Some files were moved or deleted", true);
     for (const i of infos) {
       if (!i.is_file) {
         say(`“${i.name}” is a folder. Folders cannot be sent yet.`, true);
@@ -101,7 +91,7 @@
   }
   const URL_RE = /^(https?:\/\/)\S+$/i;
   function addText(raw: string) {
-    const t = raw;
+    const t = raw.trim();
     if (!t.length) return;
     if (URL_RE.test(t)) staged.push({ id: nextId++, kind: 'link', label: t.replace(/^https?:\/\//, ''), detail: 'link', value: t, state: 'ready' });
     else staged.push({ id: nextId++, kind: 'text', label: t.length > 48 ? t.slice(0, 48) + '…' : t, detail: `${t.length} characters`, value: t, state: 'ready' });
@@ -172,13 +162,20 @@
     <section class="droppable" class:over={dragging && staged.length > 0} aria-label="Send">
       <div class="panel-head">
         <span class="meta">Choose what to send, then pick a device</span>
-        <button class="btn btn-primary" onclick={choose}><Icon name="plus" size={15} /> Add files…</button>
+        <button class="btn btn-secondary" disabled={sending || !!note.trim()} onclick={choose}><Icon name="plus" size={15} /> Add files…</button>
       </div>
       {#if staged.length === 0}
+        <div class="compose">
+          <textarea class="field" rows="4" placeholder="Type a note or paste a link" aria-label="Text or link" bind:value={note} maxlength={100000}></textarea>
+          <div class="bar">
+            <button class="btn btn-secondary" onclick={paste}><Icon name="clipboard" size={16}/> Paste</button>
+            <button class="btn btn-primary" disabled={!note.trim()} onclick={() => {addText(note);note='';}}>Add to draft</button>
+          </div>
+        </div>
         <div class="dropzone" class:over={dragging}>
           <Icon name="upload" size={22} />
-          <b>Drop files here</b>
-          <span class="sub">Text or a link you copied shows up here by itself. You pick who gets it next.</span>
+          <b>Or drop files here</b>
+          <span class="sub">You'll choose the recipient next.</span>
         </div>
       {:else}
         <div class="tile-grid" role="list" aria-label="Ready to send">
@@ -241,6 +238,9 @@
 </Dialog>
 
 <style>
+  .compose { padding:12px 0 20px }
+  .compose textarea { width:100%; resize:vertical }
+  .bar { display:flex; justify-content:space-between; margin-top:10px }
   .tile .txt {
     aspect-ratio: 4 / 3;
     border-radius: var(--radius-card);

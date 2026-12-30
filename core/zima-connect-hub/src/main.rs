@@ -52,7 +52,35 @@ struct RelayCfg {
     exclusive: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hosting {
+    SelfHosted,
+    Managed,
+}
+
+impl Hosting {
+    fn parse(value: &str) -> anyhow::Result<Self> {
+        match value {
+            "self-hosted" => Ok(Self::SelfHosted),
+            "managed" => Ok(Self::Managed),
+            _ => anyhow::bail!("LEVEN_HOSTING must be self-hosted or managed"),
+        }
+    }
+
+    fn managed(self) -> bool {
+        self == Self::Managed
+    }
+}
+
+#[test]
+fn managed_deployment_requires_an_explicit_profile() {
+    assert!(!Hosting::parse("self-hosted").unwrap().managed());
+    assert!(Hosting::parse("managed").unwrap().managed());
+    assert!(Hosting::parse("hosted").is_err());
+}
+
 struct AppState {
+    hosting: Hosting,
     node: Node,
     relay_path: PathBuf,
     relay_cfg: Mutex<RelayCfg>,
@@ -294,6 +322,7 @@ async fn state(State(st): St, headers: HeaderMap) -> Response {
         "queue": { "notification_minutes": st.node.notification_minutes(), "items": queued, "bytes": queued_bytes },
         "uptime_secs": st.started.elapsed().as_secs(),
         "version": update::VERSION,
+        "managed": st.hosting.managed(),
         "relay": st.node.wait_online(Duration::from_millis(1)).await,
         "own_relay": {
             "enabled": st.relay_cfg.lock().unwrap().enabled,
@@ -355,6 +384,12 @@ struct RelayBody {
 async fn set_relay(State(st): St, headers: HeaderMap, Json(b): Json<RelayBody>) -> Response {
     if !st.authed(&headers) {
         return err(StatusCode::UNAUTHORIZED, "sign in first");
+    }
+    if st.hosting.managed() {
+        return err(
+            StatusCode::FORBIDDEN,
+            "The hosting provider manages relay settings",
+        );
     }
     let host = b.host.trim().to_string();
     if b.enabled {
@@ -435,6 +470,12 @@ async fn check_update(State(st): St, headers: HeaderMap) -> Response {
     if !st.authed(&headers) {
         return err(StatusCode::UNAUTHORIZED, "sign in first");
     }
+    if st.hosting.managed() {
+        return err(
+            StatusCode::FORBIDDEN,
+            "The hosting provider manages updates",
+        );
+    }
     refresh_update(&st).await;
     Json(update_json(&st)).into_response()
 }
@@ -443,6 +484,12 @@ async fn check_update(State(st): St, headers: HeaderMap) -> Response {
 async fn install_update(State(st): St, headers: HeaderMap) -> Response {
     if !st.authed(&headers) {
         return err(StatusCode::UNAUTHORIZED, "sign in first");
+    }
+    if st.hosting.managed() {
+        return err(
+            StatusCode::FORBIDDEN,
+            "The hosting provider manages updates",
+        );
     }
     let info = st.update.lock().unwrap().clone();
     let Some(info) = info else {
@@ -499,6 +546,8 @@ async fn main() -> anyhow::Result<()> {
     let data_dir = PathBuf::from(env("ZC_DATA_DIR", "./data"));
     let port: u16 = env("ZC_DASHBOARD_PORT", "9121").parse().unwrap_or(9121);
     let household = env("ZC_HOUSEHOLD", "Home");
+    let hosting = Hosting::parse(&env("LEVEN_HOSTING", "self-hosted"))?;
+    let bind = env("ZC_DASHBOARD_BIND", "0.0.0.0").parse::<std::net::IpAddr>()?;
 
     let node = Node::start(NodeConfig {
         download_dir: data_dir.join("files"),
@@ -533,6 +582,7 @@ async fn main() -> anyhow::Result<()> {
     });
 
     let st = Arc::new(AppState {
+        hosting,
         node: node.clone(),
         relay_path,
         relay_cfg: Mutex::new(relay_cfg),
@@ -547,7 +597,7 @@ async fn main() -> anyhow::Result<()> {
         started: Instant::now(),
     });
 
-    if st.relay_cfg.lock().unwrap().enabled {
+    if !hosting.managed() && st.relay_cfg.lock().unwrap().enabled {
         match st.apply_relay().await {
             Ok(()) => println!(
                 "Own relay running on port {}.",
@@ -588,11 +638,11 @@ async fn main() -> anyhow::Result<()> {
         .with_state(st.clone());
 
     // Serve the page right away; the relay connection can take a moment.
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
-    println!("Dashboard: http://0.0.0.0:{port}/");
+    let listener = tokio::net::TcpListener::bind((bind, port)).await?;
+    println!("Dashboard: http://{bind}:{port}/");
     println!("Server id: {}", node.id());
     spawn_prober(st.clone());
-    {
+    if !hosting.managed() {
         let st = st.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(20)).await;

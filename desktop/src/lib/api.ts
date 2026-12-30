@@ -68,7 +68,7 @@ export type Offer = { id: number; from_name: string } & (
   { type: 'text' | 'link'; value: string } |
   { type: 'file'; name: string; size: number; preview: string | null }
 );
-export type Draft = { path?: string; value?: string };
+export type Draft = { path?: string; paths?: string[]; value?: string; error?: string };
 export type Transfer = { id: number; name: string; size: number; outgoing: boolean; bytes: number; waiting: boolean; finished: boolean };
 export type LsIncoming = { message?: string | null; session: string; from: string; pin?: string; via?: string; files: { id: string; name: string; size: number }[] };
 export type RemoteInput =
@@ -127,6 +127,7 @@ export const api = {
   systemShares: () => invoke<Draft[]>('take_system_shares'),
   cancel: (id: number) => invoke<boolean>('cancel_transfer', { id }),
   history: (id: number, resend = false) => invoke<string>('history_action', { id, resend }),
+  guest: (action: 'start'|'stop'|'status', seconds = 0) => invoke<{url:string; seconds:number}|null>('guest_link', { action, seconds }),
   offers: () => invoke<Offer[]>('get_offers'),
   acceptOffer: (id: number) => invoke<void>('accept_offer', { id }),
   dismissOffer: (id: number) => invoke<void>('dismiss_offer', { id }),

@@ -46,8 +46,8 @@ import java.security.MessageDigest
 
 /** In-app updates from GitHub Releases: check, show what is new, download, verify, install. */
 object Updater {
-    private const val LATEST = "https://api.github.com/repos/jirkacepelka/zima-connect/releases/latest"
-    private const val DOWNLOAD_PREFIX = "https://github.com/jirkacepelka/zima-connect/"
+    private const val LATEST = "https://api.github.com/repos/jirkacepelka/leven-connect/releases/latest"
+    private const val DOWNLOAD_PREFIX = "https://github.com/jirkacepelka/leven-connect/"
 
     data class Info(
         val latest: String,

@@ -289,6 +289,39 @@ svg { flex: none; display: block; }
   .perm-table .c { width: 84px; padding-left: 8px; padding-right: 8px; }
   .row, .kv { min-height: 52px; }
 }
+@media (max-width: 1000px) {
+  .shell { grid-template-columns: 208px minmax(0, 1fr); }
+  .content, .section, .section > *, .expand, .expand-block, .row, .kv .k { min-width: 0; overflow-wrap: anywhere; }
+  .person-row { flex-wrap:wrap; gap:10px; align-items:center; }
+  .person-row .grow { flex: 1 1 calc(100% - 60px); }
+  .person-row .name { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
+  .person-row .name .pill { margin:0 !important; }
+  .person-row .status { order:4; margin-left:auto; }
+  .person-row .inv, .kv { flex-wrap:wrap; }
+  .dev {max-width:100%; white-space:normal;}
+  .perm-table { table-layout:fixed; }
+}
+@media (max-width:760px) {
+  :root { --card-pad:14px; }
+  .shell, .section { grid-template-columns: minmax(0,1fr) }
+  .title-row .actions,.card-head {flex-wrap:wrap}
+  .kpis { grid-template-columns: repeat(2, minmax(0,1fr)) }
+  .kpi { padding:14px; min-width:0 }
+  .kpi .k-note { line-height:17px }
+  .kv .v {max-width:100%; overflow-wrap:anywhere}
+  .perm-table .c {width:27%;padding-inline:3px}
+  .perm-table td,.perm-table th {padding:8px}
+  .person-row .link, .person-row .disclose { padding-block:6px; }
+  .person-row .grow .link {padding:0}
+  .person-row .status { font-size:12px; }
+  .kv { gap:10px; }
+  .kv .k { flex-basis:40% }
+}
+@media (max-width:420px) {
+  .person-row .status {min-width:0 !important}
+  .person-row .inv { width:100%; gap:8px }
+  .person-row .inv .sub {width:100%}
+}
 </style>
 </head>
 <body>
@@ -504,7 +537,7 @@ function pageOverview() {
   const codeFor = u => S.invites.filter(i => i.user === u.id);
   const peopleRows = S.users.map(u => {
     const ds = devicesOf(u), on = ds.filter(d => d.online).length, codes = codeFor(u);
-    return `<div class="row">${av(u)}
+    return `<div class="row person-row">${av(u)}
       <div class="grow"><div class="name"><button class="link" style="text-decoration:none" data-go="person/${u.id}">${esc(u.name)}</button>${u.role === 'owner' ? ' <span class="pill" style="margin-left:6px">Manages household</span>' : ''}</div>
         <div class="devs">${ds.length ? ds.map(d => `<span class="dev"><span class="dot ${d.online ? 'on' : ''}"></span>${esc(d.name)}</span>`).join('') : '<span class="dev">No devices yet</span>'}</div></div>
       ${codes.length ? `<span class="inv"><span class="sub">Code waiting · ${fmtExp(codes[0].expires).toLowerCase()}</span><button class="link" data-show="${codes[0].secret}">Show</button><button class="link-danger" data-revoke="${codes[0].secret}">Cancel</button></span>`
@@ -589,7 +622,7 @@ function pageServer() {
     <div class="section"><div><h2>Status</h2><div class="desc">The server passes data between devices and keeps items for devices that are offline.</div></div>
       <div class="panel card">
         <div class="kv"><div class="k">Relay</div><span class="status"><span class="dot ${S.relay ? 'on' : ''}"></span>${S.own_relay.running ? 'Your own relay' : S.relay ? 'Public relay' : 'Not connected'}</span></div>
-        <div class="kv"><div class="k">Version</div><span class="v num">${esc(S.version)} <button class="link" data-checkupdate style="margin-left:10px">Check for updates</button></span></div>
+        <div class="kv"><div class="k">Version</div><span class="v num">${esc(S.version)} ${S.managed ? ' · Managed by Leven' : '<button class="link" data-checkupdate>Check for updates</button>'}</span></div>
         <div class="kv"><div class="k">Running for</div><span class="v num">${fmtUp(S.uptime_secs)}</span></div>
         <div class="kv"><div class="k">Waiting for offline devices</div><span class="v num">${plural(S.queue.items, 'item', 'items')}, ${fmtBytes(S.queue.bytes)}</span></div>
       </div></div>
@@ -599,12 +632,12 @@ function pageServer() {
           <input class="field num" id="minutes" type="number" step="1" min="0" max="4294967295" required style="width:130px" value="${S.queue.notification_minutes}">
           <button class="btn btn-primary">Save</button></div>
       </form></div>
-    <div class="section"><div><h2>Relay</h2><div class="desc">Devices outside your home network connect through a relay when a direct connection is not possible. It only forwards encrypted data.</div></div>
+    ${S.managed ? '' : `<div class="section"><div><h2>Relay</h2><div class="desc">Devices outside your home network connect through a relay when a direct connection is not possible. It only forwards encrypted data.</div></div>
       <form class="panel card form" id="rlf">
         <div class="kv"><div class="k">Run a relay on this server<div class="sub">${S.own_relay.running ? `Running at ${esc(S.own_relay.announced || '')}` : 'Off: the public relays of the iroh project are used.'}</div></div>${toggle('relay:on', S.own_relay.enabled, 'Run a relay on this server')}</div>
         ${S.own_relay.enabled ? '' : '<div class="sub" style="padding:0 2px">Turn on if this server has a public IP address and you forwarded a TCP port to it.</div>'}
         ${S.own_relay.enabled ? relayForm('s', null) + '<div style="display:flex;justify-content:flex-end"><button class="btn btn-primary">Save relay</button></div>' : ''}
-      </form></div>
+      </form></div>`}
     <div class="section"><div><h2>Privacy</h2><div class="desc">What this server can and cannot see.</div></div>
       <div class="panel card"><div class="kv"><div class="k">Items for offline devices are encrypted for the receiving device and signed by the sender, so this server stores them without being able to read them. Files and clipboard items expire after 48 hours. Mirrored notifications use the limit above. Live transfers go directly between devices whenever possible.</div></div></div></div>
     <div class="section"><div><h2>Server ID</h2><div class="desc">Devices recognise this server by this ID. No account, domain or open port is needed.</div></div>
@@ -815,7 +848,7 @@ async function boot() {
   await refresh(true);
   timer = setInterval(() => refresh(false), 6000);
   try {
-    if (sessionStorage.getItem('zc-onboard')) { sessionStorage.removeItem('zc-onboard'); relaySheet(true); }
+    if (sessionStorage.getItem('zc-onboard')) { sessionStorage.removeItem('zc-onboard'); if (!S?.managed) relaySheet(true); }
   } catch {}
 }
 addEventListener('hashchange', render);

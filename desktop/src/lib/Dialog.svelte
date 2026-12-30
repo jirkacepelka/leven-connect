@@ -18,8 +18,11 @@
   });
 
   function key(e: KeyboardEvent) {
+    const dialogs = document.querySelectorAll('[aria-modal="true"]');
+    if (dialogs[dialogs.length - 1] !== box) return;
     if (e.key === 'Escape') {
-      e.stopPropagation();
+      e.preventDefault();
+      e.stopImmediatePropagation();
       onclose();
       return;
     }
@@ -28,7 +31,10 @@
     if (!f.length) return;
     const first = f[0];
     const last = f[f.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
+    if (!box.contains(document.activeElement)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    } else if (e.shiftKey && document.activeElement === first) {
       e.preventDefault();
       last.focus();
     } else if (!e.shiftKey && document.activeElement === last) {
@@ -38,8 +44,9 @@
   }
 </script>
 
+<svelte:window onkeydown={key}/>
 <div class="overlay" role="presentation" onmousedown={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="sheet" role="dialog" aria-modal="true" aria-label={title} class:wide tabindex="-1" bind:this={box} onkeydown={key}>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label={title} class:wide tabindex="-1" bind:this={box}>
     <div class="top">
       {#if onback}<button class="back" onclick={onback} aria-label="Back" title="Back"><Icon name="back" size={16} /></button>{/if}
       <h3>{title}</h3>
@@ -67,7 +74,7 @@
     max-height: calc(100vh - 40px);
     overflow: auto;
     background: var(--surface);
-    border-radius: var(--radius-card);
+    border-radius: 16px;
     box-shadow: var(--float);
     padding: 22px;
     user-select: text;

@@ -1,0 +1,27 @@
+# Internal staging profile. Use one unique Compose project and loopback port per household.
+services:
+  hub:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+      args:
+        VERSION: ${LEVEN_VERSION:-0.7.0-1}
+    entrypoint: ["/usr/local/bin/zima-connect-hub"]
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${LEVEN_ADMIN_PORT:?Set a unique loopback port}:9121"
+    volumes:
+      - household:/data
+    environment:
+      LEVEN_HOSTING: managed
+      ZC_HOUSEHOLD: ${LEVEN_HOUSEHOLD:?Set a household name}
+      ZC_SERVER_NAME: Leven Cloud
+      ZC_NOTIFICATION_TTL_MINUTES: ${ZC_NOTIFICATION_TTL_MINUTES:-10}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp
+volumes:
+  household: {}
