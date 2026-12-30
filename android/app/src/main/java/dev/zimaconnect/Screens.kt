@@ -1,5 +1,6 @@
 package dev.zimaconnect
 
+import androidx.compose.material3.NavigationBarItem
 import android.content.ClipboardManager
 import android.content.ClipData
 import android.content.Context
@@ -306,13 +307,13 @@ fun App(shared: List<Uri>, sharedText: String?, clearShared: () -> Unit) {
 @Composable
 private fun BottomSwitch(screen: Screen, onHome: () -> Unit, onSend: () -> Unit, onHistory: () -> Unit) {
     androidx.compose.material3.NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-        androidx.compose.material3.NavigationBarItem(
+        NavigationBarItem(
             selected = screen is Screen.Home || screen is Screen.Device,
             onClick = onHome, icon = { Icon(Icons.Outlined.Home, null) }, label = { Text("Home") })
-        androidx.compose.material3.NavigationBarItem(
+        NavigationBarItem(
             selected = screen is Screen.Send, onClick = onSend,
             icon = { Icon(Icons.AutoMirrored.Outlined.Send, null) }, label = { Text("Send") })
-        androidx.compose.material3.NavigationBarItem(
+        NavigationBarItem(
             selected = screen is Screen.Activity, onClick = onHistory,
             icon = { Icon(Icons.Outlined.History, null) }, label = { Text("Activity") })
     }
